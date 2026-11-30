@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Radar radar-3 — pre-token protocols ranked by implied value</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="head">
+  <div class="head-in">
+    <div>
+      <h1>TOKEN RADAR <span class="ver">radar-3</span></h1>
+      <p class="sub">Pre-token protocols, ranked by implied value. Every protocol in the snapshot is accounted for: ranked, left out with a reason, or already trading.</p>
+    </div>
+    <div class="head-meta" id="head-meta"></div>
+  </div>
+  <div class="stats" id="stats"></div>
+  <div class="modelstrip" id="modelstrip"></div>
+  <div class="integrity" id="integrity"></div>
+</header>
+<main>
+  <section id="board-sec" aria-label="Ranked board">
+    <div class="controls">
+      <label>Search <input id="q" type="search" placeholder="name or slug" autocomplete="off"></label>
+      <label>Category <select id="cat"><option value="">All categories</option></select></label>
+      <label class="chk"><input id="wl" type="checkbox"> Watchlist only</label>
+      <label class="chk"><input id="flg" type="checkbox"> Flagged only</label>
+      <label>Sort <select id="sort">
+        <option value="implied">Implied value</option>
+        <option value="tvl">TVL</option>
+        <option value="change">7-day change</option>
+        <option value="age">Age</option>
+        <option value="odds">Launch odds</option>
+        <option value="expected">Expected value</option>
+        <option value="breakeven">Farm break-even $/h</option>
+      </select></label>
+    </div>
+    <p class="showing" id="showing"></p>
+    <div class="tablewrap">
+      <table id="board-table">
+        <thead><tr>
+          <th data-k="rank">#</th>
+          <th data-k="name">Protocol</th>
+          <th data-k="category">Category</th>
+          <th data-k="tvl" class="num">TVL</th>
+          <th data-k="change" class="num">7d</th>
+          <th data-k="age" class="num">Age</th>
+          <th data-k="implied" class="num">Implied value</th>
+          <th data-k="odds" class="num">Launch odds</th>
+          <th data-k="expected" class="num">Expected value</th>
+          <th data-k="breakeven" class="num">Farm cost · $/h</th>
+          <th data-k="verdict">Farm verdict</th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <button id="more" type="button">Show 25 more</button>
+  </section>
+  <section id="detail-sec" aria-label="Protocol detail" hidden>
+    <p><a href="#board" id="back">&larr; Back to the board</a></p>
+    <div id="detail"></div>
+  </section>
+  <section id="method" aria-label="How this board was built">
+    <h2>How this board was built</h2>
+    <div id="method-body"></div>
+  </section>
+  <section id="live-sec" aria-label="Live-token comparators">
+    <h2>Already trading — the comparators</h2>
+    <p class="note">These protocols already record a token, so the board never ranks them. Their market caps are the market's own values, and the 94 peers in rankable categories are the data the model was fitted on.</p>
+    <div class="tablewrap">
+      <table id="live">
+        <thead><tr><th>Protocol</th><th>Category</th><th class="num">TVL</th><th class="num">Market cap</th><th class="num">MCap / TVL</th><th class="num">7d</th></tr></thead>
+        <tbody id="live-rows"></tbody>
+      </table>
+    </div>
+  </section>
+  <section id="coverage-sec" aria-label="Coverage">
+    <h2>Coverage: all 758 protocols accounted for</h2>
+    <div id="coverage"></div>
+  </section>
+</main>
+<footer>
+  <p>Snapshot <span id="asof"></span>. A protocol is called pre-token only because its record carries no token — never that it has none. Implied values are this board's own claim, fitted from the snapshot; they are not a prediction that a token will launch, or at what price. Farm plans are a starting point, not financial advice: check the protocol's own pages before you put money anywhere.</p>
+</footer>
+<script src="../data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
