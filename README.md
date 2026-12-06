@@ -2,27 +2,27 @@
 [![rank](https://make.fun/badge/token-radar-01/witty-owl-29/makefun-token-radar-v3/rank.svg)](https://make.fun/bounty/token-radar-01)
 [![reward](https://make.fun/badge/token-radar-01/witty-owl-29/makefun-token-radar-v3/reward.svg)](https://make.fun/bounty/token-radar-01)
 
-# Token Radar radar-3
+# Token Radar radar-4
 
-A token launch radar for make.fun's [Build the best token launch radar](https://make.fun/bounty/token-radar-01) bounty. It reads the sealed snapshot of 758 DefiLlama protocols, ranks the 198 genuine pre-token launch candidates by implied value, and shows a reader how to farm each one — with the costs.
+A token launch radar for make.fun's [Build the best token launch radar](https://make.fun/bounty/token-radar-01) bounty. It reads the sealed snapshot of 758 DefiLlama protocols, ranks the 198 genuine pre-token launch candidates by implied value, accounts for the other 560 in two lanes (416 already record a token, 144 pre-token excluded by rule with reasons), and shows a reader how to farm each ranked protocol — with the costs.
 
-## The model
+## The value model: every term fitted and tested held out
 
-Eight candidate models are fitted and tested held out twice (the 94 live-token peers split by slug, each half fitted and tested on the other). The winner on this snapshot is a log-log regression of market cap on TVL, times growth and maturity multipliers:
+Log market cap is regressed on log TVL over the 94 live-token peers in rankable categories. Three further terms were candidates — age as ln(1 + days listed), chain breadth as ln(1 + chains), and 7-day growth as a signed square root of the clamped change. All eight subsets were scored three held-out ways (5-fold cross-validation, leave-one-out, split-half both ways; median absolute log error, folds by slug order so the test is reproducible). Only chain breadth passes:
 
 ```
-implied = exp(8.998 + 0.405 * ln TVL) * growth * maturity
-growth   = 1 + clamp(change_7d, -60%, +120%) / 100 * 0.5
-maturity = 0.6 + min(age_days, 1095) / 1095 * 0.4
+implied = exp(9.4222 + 0.3975 * ln TVL - 0.2135 * ln(1 + chains))
 ```
 
-Held-out median log error: **1.041 / 1.214** (about 2.8x / 3.4x off). A flat 0.25x multiple scores 1.413 / 1.602 and per-category medians 1.654 / 1.778 — both worse on both halves, so the board does not use them. No protocol name is ever special-cased.
+Held-out median log error: **1.2257** (5-fold 1.2302 · leave-one-out 1.2169 · split-half 1.2301). Age alone scores 1.3286 and growth alone 1.3321 against 1.2856 for log TVL only — both were fitted, tested, and dropped, and the dashboard shows the full subset table. No protocol name is ever special-cased.
 
-Launch odds come from each category's own record: the share of its non-versioned protocols that already record a token, Laplace smoothed (global share 54.9% as the fallback). Farm plans are costed per chain over 12 weeks (Ethereum $8/tx, Solana $0.10, other chains $0.50), with a break-even dollars-per-hour verdict. Integrity flags mark incomplete or extreme records; flagged rows stay ranked.
+## The odds model
 
-## Coverage
+Launch odds are a base rate with log-odds offsets, selected by forward selection on held-out Brier score over the 680 non-versioned protocols. Category, age band and TVL band pass (Brier 0.2510 → 0.2111); growth sign does not. Each protocol's detail view shows its odds build-up term by term, its fitted value term by term, and a scatter plot of the 94 peers with the fitted curve and the protocol marked.
 
-758 protocols accounted for: 198 ranked (all 40 watchlist), 144 pre-token protocols left out with a stated reason (versioned pool, liquid staking, bridge, CEX, wrapped/staked product), 416 already record a token (128 with a market cap, 288 without).
+## Farm plans
+
+Gas per transaction is an assumption stated on the page: Ethereum $8, Solana $0.10, every other chain $0.50, unknown chain $3. A farm is 14 transactions over 12 weeks and about 2.6 active hours; the verdict is the break-even dollars per hour. Capital ($50–$250 by TVL) stays locked in the position; it is not a cost.
 
 ## Run it
 
@@ -35,7 +35,7 @@ Node 22, standard library only. `main.ts` writes `board.json`, `data.js`, copies
 ## Files
 
 - `main.ts` — entrypoint: read the snapshot, build the board, write the outputs.
-- `lib/model.ts` — the model: fitting, held-out bake-off, odds, integrity flags, farm plans.
-- `dashboard/` — the static page (no network): board, detail view, method, comparators.
+- `lib/model.ts` — the model: term selection by held-out tests, odds selection, lanes, integrity flags, farm plans.
+- `dashboard/` — the static page (no network): board, detail view with peer plot, model evidence, lanes.
 - `screenshots/` — board, detail view, filtered view.
 - `vendor/makefun-board.ts` — make.fun's dossier library, copied unchanged from the kit.

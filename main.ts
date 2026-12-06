@@ -1,8 +1,9 @@
-// Token Radar radar-3: a program entry for make.fun's token-radar-01 (Node 22, standard library only).
+// Token Radar radar-4: a program entry for make.fun's token-radar-01 (Node 22, standard library only).
 //
-// It reads the sealed snapshot from /input/snapshot.json (or --input <file|dir>), fits the value model
-// on the snapshot's own live-token peers, bakes off eight candidate models held out twice, ranks every
-// rankable pre-token protocol, and writes the board to /output/board.json with the dashboard's data in
+// It reads the sealed snapshot from /input/snapshot.json (or --input <file|dir>), selects the value
+// model's terms by three held-out tests on the snapshot's own live-token peers, selects the odds
+// model's terms by held-out Brier score, ranks every rankable pre-token protocol, and writes the
+// board to /output/board.json with the dashboard's data in
 // /output/data.js. It copies this repository's dashboard/ and screenshots/ to /output, then writes
 // /output/dossier.json with the vendored make.fun library. It never deletes /output itself: the grader
 // mounts an empty directory there, and only the files below are written.
@@ -82,9 +83,9 @@ for (const name of shots) {
 // The dossier is written last: the scorer rebuilds it from this /output and compares bytes.
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshots: SCREENSHOT_CAPS, dashboard: { max_files: 400, max_bytes: 4_194_304 } }));
 
-const winner = radar.bakeoff.find((r) => r.variant === radar.winner)!;
+const used = radar.value.subsets.find((s) => s.used)!;
 process.stdout.write(
-  `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows ranked (${radar.coverage.ranked} rankable, ${radar.coverage.recordsToken} record a token)\n` +
-    `token radar: model ${radar.winner} (alpha ${radar.fit.alpha}, beta ${radar.fit.beta}, ${radar.fit.peers} peers), held out twice: ${winner.h1_to_h2} / ${winner.h2_to_h1} median log error\n` +
+  `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows ranked (${radar.coverage.ranked} ranked, ${radar.coverage.tokenLane} record a token, ${radar.coverage.excludedLane} excluded)\n` +
+    `token radar: value model ${used.label} (beta ${radar.value.beta.join(', ')}, ${radar.value.peers} peers), held out three ways: cv5 ${used.cv5} / loo ${used.loo} / split-half ${used.half} median log error; odds terms ${radar.odds.terms.join(', ') || 'global only'}\n` +
     `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} (${dashFiles.length} files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
 );
