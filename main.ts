@@ -1,4 +1,4 @@
-// Token Radar radar-4: a program entry for make.fun's token-radar-01 (Node 22, standard library only).
+// Token Radar radar-5: a program entry for make.fun's token-radar-01 (Node 22, standard library only).
 //
 // It reads the sealed snapshot from /input/snapshot.json (or --input <file|dir>), selects the value
 // model's terms by three held-out tests on the snapshot's own live-token peers, selects the odds
@@ -83,9 +83,9 @@ for (const name of shots) {
 // The dossier is written last: the scorer rebuilds it from this /output and compares bytes.
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshots: SCREENSHOT_CAPS, dashboard: { max_files: 400, max_bytes: 4_194_304 } }));
 
-const used = radar.value.subsets.find((s) => s.used)!;
+const winner = radar.value.candidates.find((c) => c.used)!;
 process.stdout.write(
   `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows ranked (${radar.coverage.ranked} ranked, ${radar.coverage.tokenLane} record a token, ${radar.coverage.excludedLane} excluded)\n` +
-    `token radar: value model ${used.label} (beta ${radar.value.beta.join(', ')}, ${radar.value.peers} peers), held out three ways: cv5 ${used.cv5} / loo ${used.loo} / split-half ${used.half} median log error; odds terms ${radar.odds.terms.join(', ') || 'global only'}\n` +
+    `token radar: value model ${winner.label} (beta ${radar.value.beta.join(', ')}, ${radar.value.peers} peers), held out three ways: cv5 ${winner.cv5} / loo ${winner.loo} / split-half ${winner.half} median log error; placebo ${radar.value.placebo.composite}; odds terms ${radar.odds.terms.join(', ') || 'global only'}; tiers farm-now ${radar.kpi.tierCounts.farmNow} / marginal ${radar.kpi.tierCounts.marginal} / skip ${radar.kpi.tierCounts.skip}; checksum ${radar.kpi.checksum}\n` +
     `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} (${dashFiles.length} files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
 );

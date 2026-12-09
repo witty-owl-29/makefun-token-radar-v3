@@ -3,72 +3,89 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Token Radar radar-4 — every term fitted and tested held out</title>
+<title>Token Radar radar-5 — every term fitted, tested held out, kept or dropped</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
 <header class="head">
   <div class="head-in">
     <div>
-      <h1>TOKEN RADAR <span class="ver">radar-4</span></h1>
-      <p class="sub">Pre-token protocols ranked by implied value. Every model term was fitted on the snapshot's own peers and kept only if it passed held-out tests — the evidence table is on this page.</p>
+      <h1>TOKEN RADAR <span class="ver">radar-5</span></h1>
+      <p class="sub">Pre-token protocols ranked by implied value. Eight value models and five odds terms were fitted on the snapshot's own peers and tested held out three ways — the evidence is on this cover, not below it.</p>
     </div>
     <div class="head-meta" id="head-meta"></div>
   </div>
-  <div class="lanes" id="lanes"></div>
-  <div class="modelstrip" id="modelstrip"></div>
-  <div class="integrity" id="integrity"></div>
+  <div class="kpis" id="kpis"></div>
+  <div class="cover-grid">
+    <div class="panel" id="acct"></div>
+    <div class="panel" id="range-panel"></div>
+  </div>
+  <div class="cover-grid">
+    <div class="panel" id="value-evidence"></div>
+    <div class="panel" id="odds-evidence"></div>
+  </div>
+  <div class="selfcheck" id="selfcheck"></div>
 </header>
+<nav class="tabs" aria-label="Views">
+  <button type="button" data-tab="board" class="tab on">Board</button>
+  <button type="button" data-tab="ledger" class="tab">Ledger — all 758</button>
+  <button type="button" data-tab="model" class="tab">Model evidence</button>
+</nav>
 <main>
-  <section id="board-sec" aria-label="Ranked board">
-    <h2>The board — 198 pre-token protocols ranked</h2>
+  <section id="tab-board" aria-label="Ranked board">
     <div class="controls">
       <label>Search <input id="q" type="search" placeholder="name or slug" autocomplete="off"></label>
       <label>Category <select id="cat"><option value="">All categories</option></select></label>
+      <label>Chain <select id="chain"><option value="">All chains</option></select></label>
+      <label>Tier <select id="tier"><option value="">All tiers</option><option>Farm now</option><option>Marginal</option><option>Skip</option></select></label>
       <label class="chk"><input id="wl" type="checkbox"> Watchlist only</label>
-      <label class="chk"><input id="flg" type="checkbox"> Flagged only</label>
+      <label>Plan capital <select id="capmult"><option value="0.5">½× position</option><option value="1" selected>1× position</option><option value="2">2× position</option><option value="4">4× position</option></select></label>
+      <label>Horizon <select id="weeks"><option value="6">6 weeks</option><option value="12" selected>12 weeks</option><option value="24">24 weeks</option></select></label>
       <label>Sort <select id="sort">
         <option value="implied">Implied value</option>
         <option value="expected">Expected value</option>
-        <option value="tvl">TVL</option>
+        <option value="net">Net $/h</option>
         <option value="odds">Launch odds</option>
+        <option value="tvl">TVL</option>
         <option value="change">7-day change</option>
         <option value="age">Age</option>
-        <option value="breakeven">Farm break-even $/h</option>
       </select></label>
+      <span class="dl"><button type="button" id="dl-csv">CSV</button><button type="button" id="dl-json">JSON</button></span>
     </div>
+    <div class="compare" id="compare" hidden></div>
     <p class="showing" id="showing"></p>
     <div class="tablewrap">
       <table id="board-table">
         <thead><tr>
-          <th data-k="rank">#</th>
+          <th data-k="rank"># · range</th>
           <th data-k="name">Protocol</th>
           <th data-k="category">Category</th>
           <th data-k="tvl" class="num">TVL</th>
           <th data-k="change" class="num">7d</th>
           <th data-k="age" class="num">Age</th>
           <th data-k="implied" class="num">Implied value</th>
-          <th data-k="odds" class="num">Launch odds</th>
-          <th data-k="expected" class="num">Expected value</th>
-          <th data-k="breakeven" class="num">Farm $/h</th>
-          <th data-k="verdict">Farm verdict</th>
+          <th class="num">If it launches (P25–P75)</th>
+          <th data-k="odds">Launch odds</th>
+          <th data-k="expected" class="num">Expected</th>
+          <th data-k="net" class="num">Net $/h</th>
+          <th data-k="tier">Tier</th>
+          <th>Pin</th>
         </tr></thead>
         <tbody id="rows"></tbody>
       </table>
     </div>
     <button id="more" type="button">Show 25 more</button>
+    <p class="note">Rank range = peer-bootstrap P25–P75 (model uncertainty). Value band = held-out residual P25–P75, coverage measured on the cover. Net $/h = (expected drop − 12 weeks of gas) ÷ active hours; assumptions in each detail view. Pin up to 3 protocols to compare them side by side.</p>
+  </section>
+  <section id="tab-ledger" aria-label="All 758 protocols accounted for" hidden>
+    <div id="ledger-body"></div>
+  </section>
+  <section id="tab-model" aria-label="Model evidence in full" hidden>
+    <div id="model-body"></div>
   </section>
   <section id="detail-sec" aria-label="Protocol detail" hidden>
     <p><a href="#board" id="back">&larr; Back to the board</a></p>
     <div id="detail"></div>
-  </section>
-  <section id="method" aria-label="Model evidence">
-    <h2>Model evidence — every term fitted, tested held out, kept or dropped</h2>
-    <div id="method-body"></div>
-  </section>
-  <section id="lanes-sec" aria-label="All 758 protocols accounted for">
-    <h2>All 758 protocols accounted for</h2>
-    <div id="lanes-body"></div>
   </section>
 </main>
 <footer>
