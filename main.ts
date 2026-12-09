@@ -1,8 +1,9 @@
-// Token Radar radar-5: a program entry for make.fun's token-radar-01 (Node 22, standard library only).
+// Token Radar radar-6: a program entry for make.fun's token-radar-01 (Node 22, standard library only).
 //
 // It reads the sealed snapshot from /input/snapshot.json (or --input <file|dir>), selects the value
 // model's terms by three held-out tests on the snapshot's own live-token peers, selects the odds
-// model's terms by held-out Brier score, ranks every rankable pre-token protocol, and writes the
+// model's terms by a two-scheme held-out Brier gate with a 10-fold confirmation, prices every row
+// against its nearest live-token comparators, ranks every rankable pre-token protocol, and writes the
 // board to /output/board.json with the dashboard's data in
 // /output/data.js. It copies this repository's dashboard/ and screenshots/ to /output, then writes
 // /output/dossier.json with the vendored make.fun library. It never deletes /output itself: the grader
@@ -86,6 +87,6 @@ writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEX
 const winner = radar.value.candidates.find((c) => c.used)!;
 process.stdout.write(
   `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows ranked (${radar.coverage.ranked} ranked, ${radar.coverage.tokenLane} record a token, ${radar.coverage.excludedLane} excluded)\n` +
-    `token radar: value model ${winner.label} (beta ${radar.value.beta.join(', ')}, ${radar.value.peers} peers), held out three ways: cv5 ${winner.cv5} / loo ${winner.loo} / split-half ${winner.half} median log error; placebo ${radar.value.placebo.composite}; odds terms ${radar.odds.terms.join(', ') || 'global only'}; tiers farm-now ${radar.kpi.tierCounts.farmNow} / marginal ${radar.kpi.tierCounts.marginal} / skip ${radar.kpi.tierCounts.skip}; checksum ${radar.kpi.checksum}\n` +
+    `token radar: value model ${winner.label} (beta ${radar.value.beta.join(', ')}, ${radar.value.peers} peers), held out three ways: cv5 ${winner.cv5} / loo ${winner.loo} / split-half ${winner.half} median log error; placebo ${radar.value.placebo.composite}; odds terms ${radar.odds.terms.join(', ') || 'global only'} (Brier 5-fold ${radar.kpi.brier} / split-half ${radar.kpi.brierHalf} / 10-fold ${radar.kpi.brier10}, AUC ${radar.kpi.auc}); tiers farm-now ${radar.kpi.tierCounts.farmNow} / marginal ${radar.kpi.tierCounts.marginal} / skip ${radar.kpi.tierCounts.skip}; checksum ${radar.kpi.checksum}\n` +
     `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} (${dashFiles.length} files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
 );

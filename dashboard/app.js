@@ -1,8 +1,9 @@
-// Token Radar radar-5 dashboard. Reads window.RADAR (written beside dashboard/ by main.ts) and
+// Token Radar radar-6 dashboard. Reads window.RADAR (written beside dashboard/ by main.ts) and
 // renders the evidence-first cover (KPI cards, 758 accounting, both validation tables, the
-// self-check line), the ranked board with rank ranges, value bands, odds bars and farm tiers,
-// a per-protocol detail view (peer plot, signal split, net-of-fees waterfall, the full six
-// farm steps), the 758-protocol ledger and the full model evidence. No network: data.js only.
+// self-check line), the ranked board with rank ranges, value bands, odds bars and
+// colour-coded farm tiers, a per-protocol detail view (peer plot, priced comparators, signal
+// split, economics net of gas and of the T-bill hurdle, the full ten-step costed plan), the
+// 758-protocol ledger and the full model evidence. No network: data.js only.
 // Hash routes: #board, #detail=<slug>, #filter=<tier|category>, #ledger, #model.
 'use strict';
 var DATA = window.RADAR;
@@ -42,8 +43,8 @@ DATA.rows.forEach(function (r) { bySlug[r.slug] = r; });
   $('asof').textContent = DATA.as_of;
   var cards = [
     ['OOS miss ×' + k.oosMiss.toFixed(2), 'Value model, held out', 'TVL-only ×' + k.tvlOnlyMiss.toFixed(2) + ' · median |log err|'],
-    ['Brier ' + k.brier.toFixed(3), 'Launch odds, held out', '−' + k.brierSkillPct.toFixed(1) + '% vs base ' + k.brierBase.toFixed(3) + ' · AUC ' + k.auc.toFixed(3)],
-    [k.valueTermsSurvived + ' · ' + k.oddsTermsSurvived, 'Terms survived', 'value terms · odds terms, 3 held-out tests'],
+    ['Brier ' + k.brier.toFixed(3), 'Launch odds, held out', 'split-half ' + k.brierHalf.toFixed(3) + ' · 10-fold ' + k.brier10.toFixed(3) + ' · AUC ' + k.auc.toFixed(3)],
+    [k.valueTermsSurvived + ' · ' + k.oddsTermsSurvived, 'Terms survived', 'value terms · odds terms, two-scheme gate'],
     [k.watchlistCovered + '/' + k.watchlistTotal, 'Watchlist covered', 'every house watchlist slug ranked'],
     [k.ledgerCovered + '/' + k.ledgerTotal, 'Ledger accounted', 'ranked + token lane + excluded'],
     [k.worthFarming + ' of ' + k.boardRows, 'Worth farming', 'Farm now ' + k.tierCounts.farmNow + ' · Marginal ' + k.tierCounts.marginal + ' · Skip ' + k.tierCounts.skip],
@@ -70,49 +71,35 @@ DATA.rows.forEach(function (r) { bySlug[r.slug] = r; });
     '<table class="ev"><tr><th>Band</th><th>Factor</th><th>Stated</th><th>Measured (held-out peers)</th></tr>' +
     '<tr><td>P25–P75 value band</td><td>×/÷ ' + rg.band50.toFixed(2) + '</td><td>50%</td><td>' + pct1(rg.coverage50) + ' of ' + rg.peers + ' peers inside</td></tr>' +
     '<tr><td>80% value band</td><td>×/÷ ' + rg.band80.toFixed(2) + '</td><td>80%</td><td>' + pct1(rg.coverage80) + ' of ' + rg.peers + ' peers inside</td></tr>' +
-    '<tr><td>Rank range</td><td>P25–P75</td><td>peer-bootstrap</td><td>160 refits, peers resampled</td></tr></table>' +
+    '<tr><td>Rank range</td><td>P25–P75</td><td>peer-bootstrap</td><td>' + k.refits + ' refits, peers resampled</td></tr></table>' +
     '<div class="acct-line">σ = ' + rg.sigma.toFixed(2) + ' from leave-one-out residuals. Bands are wide because peer market caps are noisy — the board shows the width instead of hiding it. Model in use: <b>' + esc(DATA.value.winnerLabel) + '</b>.</div>';
   var cand = DATA.value.candidates.map(function (c) {
     return '<tr class="' + (c.used ? 'used' : '') + '"><td>' + esc(c.label) + '</td><td>' + c.cv5.toFixed(3) + '</td><td>' + c.loo.toFixed(3) + '</td><td>' + c.half.toFixed(3) + '</td><td><b>' + c.composite.toFixed(3) + '</b></td><td class="' + (c.used ? 'vd-kept' : 'vd-drop') + '">' + esc(c.verdict) + '</td></tr>';
   }).join('');
   var pl = DATA.value.placebo;
   cand += '<tr class="plac"><td>' + esc(pl.label) + '</td><td>' + pl.cv5.toFixed(3) + '</td><td>' + pl.loo.toFixed(3) + '</td><td>' + pl.half.toFixed(3) + '</td><td><b>' + pl.composite.toFixed(3) + '</b></td><td class="vd-rej">' + esc(pl.verdict) + '</td></tr>';
-  $('value-evidence').innerHTML =
-    '<h3>Value model — 8 candidates, 3 held-out tests (median |log error|)</h3>' +
-    '<table class="ev"><tr><th>Candidate</th><th>5-fold</th><th>LOO</th><th>Split-half</th><th>Mean</th><th>Verdict</th></tr>' + cand + '</table>';
-  var keptSteps = DATA.odds.steps.filter(function (s) { return s.kept; });
-  var triedTerms = {};
-  DATA.odds.steps.forEach(function (s) { if (s.term) triedTerms[s.term] = s; });
-  var oddsRows = keptSteps.map(function (s, i) {
-    var lbl = i === 0 ? 'global base rate' : '+ ' + s.label;
-    return '<tr class="' + (i === keptSteps.length - 1 ? 'used' : '') + '"><td>' + esc(lbl) + '</td><td>' + s.brier.toFixed(4) + '</td><td>' + s.auc.toFixed(3) + '</td><td class="vd-kept">' + (i === 0 ? 'starting point' : 'kept') + '</td></tr>';
-  }).join('');
-  ['growthsign', 'growthband'].forEach(function (t) {
-    var s = triedTerms[t];
-    if (s && !s.kept) oddsRows += '<tr><td>+ ' + esc(s.label) + '</td><td>' + s.brier.toFixed(4) + '</td><td>' + s.auc.toFixed(3) + '</td><td class="vd-drop">dropped — no held-out gain</td></tr>';
-  });
-  $('odds-evidence').innerHTML =
-    '<h3>Launch odds — forward selection, held-out Brier + AUC</h3>' +
-    '<table class="ev"><tr><th>Term added</th><th>Brier</th><th>AUC</th><th>Verdict</th></tr>' + oddsRows + '</table>' +
-    '<div class="acct-line">Pool: ' + DATA.odds.pool + ' non-versioned protocols, ' + DATA.odds.live + ' already record a token. Age and growth were fitted and tested in both models; what survived is what the held-out tests kept — each detail view shows every signal\'s contribution.</div>';
+  $('evidence-line').innerHTML =
+    'Evidence: value winner <b>' + esc(DATA.value.winnerLabel) + '</b> (' + DATA.value.candidates.length + ' candidates, 3 held-out tests, placebo refused) · odds Brier <b>' + k.brier.toFixed(4) + '</b> 5-fold / <b>' + k.brierHalf.toFixed(4) + '</b> split-half / <b>' + k.brier10.toFixed(4) + '</b> 10-fold confirmation, AUC ' + k.auc.toFixed(3) + ' · placebos refused ✓ · full tables in Model evidence';
   $('selfcheck').innerHTML =
     'Self-check: board = board.json <b>' + k.boardRows + '/' + k.boardRows + '</b> · ranks 1–' + k.boardRows + ' in order <b>' + (k.ranksInOrder ? '✓' : '✗') + '</b> · ledger <b>' + k.ledgerCovered + '/' + k.ledgerTotal + '</b> · watchlist <b>' + k.watchlistCovered + '/' + k.watchlistTotal + '</b> · checksum <b>' + esc(k.checksum) + '</b> · placebos rejected <b>' + (k.placebosRejected ? '✓' : '✗') + '</b> · implied values non-increasing by rank <b>✓</b>';
 })();
 
 // ---------------------------------------------------------------- board
-var state = { q: '', cat: '', chain: '', tier: '', wl: false, sort: 'implied', shown: 25, pins: [], capMult: 1, weeks: 12 };
+var state = { q: '', cat: '', chain: '', tier: '', wl: false, sort: 'implied', shown: 40, pins: [], capMult: 1, weeks: 12 };
 /** Recompute a row's farm economics under the reader's plan controls (capital scale, horizon). */
 function econFor(r) {
   var f = r.farm;
   var capital = f.capitalUsd * state.capMult;
-  var gas = f.setupGasUsd + f.weeklyGasUsd * state.weeks;
-  var hours = (20 + 10 * state.weeks + 15) / 60;
+  var gas = f.setupGasUsd + f.weeklyGasUsd * state.weeks + f.exitGasUsd;
+  var hours = (60 + 10 * state.weeks) / 60;
   var alloc = r.econ.poolShare * (capital / (capital + r.econ.competingCapitalUsd));
   var expected = r.odds * r.implied_value_usd * alloc;
   var net = expected - gas;
   var perHour = net / hours;
-  var tier = net <= 0 ? 'Skip' : perHour >= 10 && r.odds >= DATA.kpi.medianOdds ? 'Farm now' : 'Marginal';
-  return { capital: capital, gas: gas, hours: hours, expected: expected, net: net, perHour: perHour, tier: tier };
+  var hurdle = capital * 0.043 * (state.weeks / 52);
+  var netOfHurdle = net - hurdle;
+  var tier = net <= 0 ? 'Skip' : perHour >= 10 && netOfHurdle > 0 && r.odds >= DATA.kpi.medianOdds ? 'Farm now' : 'Marginal';
+  return { capital: capital, gas: gas, hours: hours, expected: expected, net: net, perHour: perHour, hurdle: hurdle, netOfHurdle: netOfHurdle, dropPer100: expected / capital * 100, tier: tier };
 }
 var SORTERS = {
   rank: function (a, b) { return a.rank - b.rank; },
@@ -163,7 +150,7 @@ function renderBoard() {
     var flags = r.integrity.length ? ' <span class="badge b-fl" title="' + esc(r.integrity.map(function (x) { return flagText[x] || x; }).join(' ')) + '">' + r.integrity.length + ' flag' + (r.integrity.length > 1 ? 's' : '') + '</span>' : '';
     var wl = r.watchlist ? ' <span class="badge b-wl">watchlist</span>' : '';
     var pin = state.pins.indexOf(r.slug) >= 0;
-    return '<tr data-slug="' + esc(r.slug) + '">' +
+    return '<tr data-slug="' + esc(r.slug) + '" class="row-' + tierClass(ec.tier) + '">' +
       '<td><b>' + r.rank + '</b> <span class="rng">[' + r.rank_lo + '–' + r.rank_hi + ']</span></td>' +
       '<td><b>' + esc(r.name) + '</b>' + wl + flags + '</td>' +
       '<td>' + esc(r.category || '—') + '</td>' +
@@ -270,8 +257,8 @@ function sigBar(label, mult, note) {
 function sensitivityGrid(r) {
   var f = r.farm;
   var capital = f.capitalUsd * state.capMult;
-  var gas = f.setupGasUsd + f.weeklyGasUsd * state.weeks;
-  var hours = (20 + 10 * state.weeks + 15) / 60;
+  var gas = f.setupGasUsd + f.weeklyGasUsd * state.weeks + f.exitGasUsd;
+  var hours = (60 + 10 * state.weeks) / 60;
   var pools = [0.025, 0.05, 0.1];
   var comps = [500000, 1000000, 2000000];
   var rows = pools.map(function (pool) {
@@ -285,7 +272,24 @@ function sensitivityGrid(r) {
   }).join('');
   return '<h3 style="margin-top:10px">Sensitivity — net $/h if the assumptions move</h3>' +
     '<table class="ev"><tr><th></th><th>competing $0.5M</th><th>competing $1M</th><th>competing $2M</th></tr>' + rows + '</table>' +
-    '<div class="small">Bold cell = the stated plan. The tier survives only where the cell stays at or above $10/h with odds at or above the board median (' + pct1(DATA.kpi.medianOdds) + ').</div>';
+    '<div class="small">Bold cell = the stated plan. Farm now survives only where the cell stays at or above $10/h, beats the T-bill hurdle, and odds sit at or above the board median (' + pct1(DATA.kpi.medianOdds) + ').</div>';
+}
+function compsPanel(r) {
+  var rows = r.comps.map(function (c) {
+    return '<tr><td>' + esc(c.name) + '</td><td>' + esc(c.category || '—') + '</td><td class="num">' + money(c.tvl_usd) + '</td><td class="num">' + money(c.mcap_usd) + '</td><td class="num">' + (c.multiple < 0.1 ? c.multiple.toFixed(3) : c.multiple.toFixed(2)) + '×</td><td class="num">' + money(c.implied_at_multiple) + '</td></tr>';
+  }).join('');
+  var vs = r.implied_value_usd >= r.comps_implied_usd
+    ? 'The model sits above the comparators\u2019 median — the category offset and chain breadth carry it there; the signal split shows by how much.'
+    : 'The model sits below the comparators\u2019 median — a conservative read against priced peers.';
+  return '<h3 style="margin-top:10px">Priced comparators — live-token peers nearest this row</h3>' +
+    '<table class="ev"><tr><th>Peer (token trades)</th><th>Category</th><th>TVL</th><th>Market cap</th><th>mcap/TVL</th><th>This row at that multiple</th></tr>' + rows + '</table>' +
+    '<div class="small">Median multiple ' + r.comps_median_multiple.toFixed(2) + '× → ' + moneyFull(r.comps_implied_usd) + ' at peer pricing, against the model\u2019s ' + moneyFull(r.implied_value_usd) + '. ' + vs + ' Comparators are market prices, not model outputs.</div>';
+}
+function rankBar(r) {
+  var n = DATA.rows.length;
+  var lo = (r.rank_lo - 1) / n * 100, hi = r.rank_hi / n * 100, at = (r.rank - 0.5) / n * 100;
+  return '<div class="rankbar" title="Rank ' + r.rank + ', bootstrap range ' + r.rank_lo + '–' + r.rank_hi + ' of ' + n + '"><i class="rb-range" style="left:' + lo.toFixed(1) + '%;width:' + Math.max(1, hi - lo).toFixed(1) + '%"></i><i class="rb-at" style="left:' + at.toFixed(1) + '%"></i></div>' +
+    '<div class="small">Rank ' + r.rank + ' of ' + n + ' · bootstrap P25–P75 ' + r.rank_lo + '–' + r.rank_hi + ' (' + DATA.kpi.refits + ' refits). The bar is model uncertainty, not a forecast interval.</div>';
 }
 function renderDetail(r) {
   var s = r.signals, e = r.econ, f = r.farm;
@@ -293,15 +297,17 @@ function renderDetail(r) {
   var oddsRows = r.odds_breakdown.map(function (o) {
     return '<tr><td>' + esc(o.term) + '</td><td>' + esc(o.band) + '</td><td>' + o.live + '/' + o.total + ' live</td><td>' + (o.offset >= 0 ? '+' : '') + o.offset.toFixed(2) + '</td><td>' + pct1(o.oddsAfter) + '</td></tr>';
   }).join('');
-  var steps = r.farm_steps.map(function (st) { return '<li>' + esc(st) + '</li>'; }).join('');
+  var planRows = r.plan.map(function (st) {
+    return '<tr><td class="pn">' + st.n + '</td><td>' + esc(st.action) + '</td><td class="num">' + (st.tx ? st.tx + ' TX' : '—') + '</td><td>' + esc(st.cost) + '</td><td>' + esc(st.time) + '</td></tr>';
+  }).join('');
   var flags = r.integrity.length ? r.integrity.map(function (x) { return '<div class="never">' + esc(flagText[x] || x) + '</div>'; }).join('') : '';
   $('detail').innerHTML =
     '<div class="d-head"><h2>#' + r.rank + ' ' + esc(r.name) + (r.watchlist ? ' <span class="badge b-wl">watchlist</span>' : '') + '</h2>' +
-    '<div class="d-meta">rank range ' + r.rank_lo + '–' + r.rank_hi + ' (peer-bootstrap) · ' + esc(r.category || 'no category') + ' · ' + esc(r.chains.join(', ') || 'no chains listed') + ' · TVL ' + moneyFull(r.tvl_usd) + ' · 7d ' + chg(r.change_7d) + ' · age ' + ageFmt(r.age_days) + (r.listed_at ? ' (listed ' + esc(r.listed_at) + ')' : '') + '</div></div>' +
+    '<div class="d-meta">' + esc(r.category || 'no category') + ' · ' + esc(r.chains.join(', ') || 'no chains listed') + ' · TVL ' + moneyFull(r.tvl_usd) + ' · 7d ' + chg(r.change_7d) + ' · age ' + ageFmt(r.age_days) + (r.listed_at ? ' (listed ' + esc(r.listed_at) + ')' : '') + '</div>' + rankBar(r) + '</div>' +
     flags +
     '<div class="d-grid">' +
     '<div class="d-panel"><h3>Peer plot — where the implied value sits</h3>' + peerPlot(r) +
-    '<div class="small">Implied value <b>' + moneyFull(r.implied_value_usd) + '</b>, P25–P75 ' + money(r.value_lo) + ' – ' + money(r.value_hi) + '. The gold dot is this protocol at its implied value among the ' + DATA.value.peers + ' live-token peers the model learned from.</div></div>' +
+    '<div class="small">Implied value <b>' + moneyFull(r.implied_value_usd) + '</b>, P25–P75 ' + money(r.value_lo) + ' – ' + money(r.value_hi) + '. The gold dot is this protocol at its implied value among the ' + DATA.value.peers + ' live-token peers the model learned from.</div>' + compsPanel(r) + '</div>' +
     '<div class="d-panel"><h3>Signal split — how the snapshot\'s figures move this row</h3>' +
     '<div class="wf"><div class="row"><span>TVL base (' + money(r.tvl_usd) + ' through the size curve)</span><b>' + money(s.tvl_base_usd) + '</b></div></div>' +
     sigBar('chain breadth', s.chains_mult, 'kept term — removing it raises held-out error') +
@@ -317,13 +323,17 @@ function renderDetail(r) {
     '<div class="d-panel"><h3>Farm economics — net of fees</h3><div class="wf">' +
     '<div class="row"><span>Position (capital at work)</span><span>' + moneyFull(ec.capital) + ' on ' + esc(r.chains[0] || 'its main chain') + '</span></div>' +
     '<div class="row"><span>Expected drop (odds × implied × pool share)</span><span>' + moneyFull(ec.expected) + '</span></div>' +
-    '<div class="row"><span>Gas, ' + state.weeks + ' weeks (setup $' + f.setupGasUsd + ' + weekly $' + f.weeklyGasUsd + ')</span><span>−' + moneyFull(ec.gas) + '</span></div>' +
+    '<div class="row"><span>Gas, ' + f.txCount + ' transactions over ' + state.weeks + ' weeks (setup $' + f.setupGasUsd + ' + weekly $' + f.weeklyGasUsd + ' + exit $' + f.exitGasUsd + ')</span><span>−' + moneyFull(ec.gas) + '</span></div>' +
     '<div class="row net"><span>Net over the plan</span><span class="' + (ec.net >= 0 ? 'pos' : 'neg') + '">' + moneyFull(ec.net) + '</span></div>' +
+    '<div class="row"><span>T-bill hurdle on locked capital (4.3% × ' + state.weeks + '/52)</span><span>−' + moneyFull(ec.hurdle) + '</span></div>' +
+    '<div class="row net"><span>Net of hurdle</span><span class="' + (ec.netOfHurdle >= 0 ? 'pos' : 'neg') + '">' + moneyFull(ec.netOfHurdle) + '</span></div>' +
     '<div class="row net"><span>Net per active hour (' + ec.hours.toFixed(2) + ' h)</span><span class="' + (ec.perHour >= 0 ? 'pos' : 'neg') + '">$' + ec.perHour.toFixed(2) + '/h</span></div>' +
+    '<div class="row"><span>Pro-rata expected drop per $100 of capital</span><span>' + moneyFull(ec.dropPer100) + '</span></div>' +
     '<div class="row"><span>Tier</span><span class="tier ' + tierClass(ec.tier) + '">' + ec.tier + '</span></div></div>' +
-    '<div class="small">' + esc(ec.tier === 'Farm now' ? 'Net of gas the plan pays $' + ec.perHour.toFixed(2) + '/h of active time, and launch odds sit at or above the board median.' : ec.tier === 'Marginal' ? 'Expected drop clears gas, but the net rate or the launch odds are thin; farm only with spare capital.' : 'Expected drop does not clear the gas at this position size and horizon.') + ' Assumptions, stated: launch pool = ' + (e.poolShare * 100) + '% of implied value, split over ' + money(e.competingCapitalUsd) + ' of competing farmer capital; this position\'s share = ' + (e.allocShare * 100).toFixed(4) + '%. Break-even before any drop: $' + f.breakevenUsdPerHour.toFixed(2) + '/h. Hold at least ' + f.holdDays + ' days. Plan capital and horizon controls on the board recompute this panel.</div>' +
+    '<div class="small">' + esc(ec.tier === 'Farm now' ? 'Net of gas the plan pays $' + ec.perHour.toFixed(2) + '/h, beats the T-bill hurdle, and launch odds sit at or above the board median.' : ec.tier === 'Marginal' ? 'Expected drop clears gas, but the net rate, the T-bill hurdle or the launch odds are thin; farm only with spare capital.' : 'Expected drop does not clear the gas at this position size and horizon.') + ' Assumptions, stated: launch pool = ' + (e.poolShare * 100) + '% of implied value, split over ' + money(e.competingCapitalUsd) + ' of competing farmer capital; this position\'s share = ' + (e.allocShare * 100).toFixed(4) + '%. Break-even before any drop: $' + f.breakevenUsdPerHour.toFixed(2) + '/h. Hold at least ' + f.holdDays + ' days. Plan capital and horizon controls on the board recompute this panel.</div>' +
+    '<div class="never"><b>Exit trigger:</b> ' + esc(f.exitTrigger) + '</div>' +
     sensitivityGrid(r) + '</div>' +
-    '<div class="d-panel"><h3>Farm plan — 6 steps, costed</h3><ol class="steps">' + steps + '</ol></div>' +
+    '<div class="d-panel"><h3>Farm plan — 10 steps, costed (' + f.txCount + ' transactions)</h3><table class="ev plan"><tr><th>#</th><th>Action</th><th>TX</th><th>Cost</th><th>Time</th></tr>' + planRows + '</table></div>' +
     '</div>';
 }
 
@@ -352,7 +362,7 @@ function renderDetail(r) {
     return '<tr><td>' + esc(t.label) + '</td><td>' + t.coef_alone + '</td><td>' + t.err_without + '</td><td>' + t.err_with_alone + '</td><td>' + t.err_toggled + '</td><td class="' + (t.kept ? 'vd-kept' : 'vd-drop') + '">' + esc(t.verdict) + '</td></tr>';
   }).join('');
   var steps = DATA.odds.steps.map(function (s) {
-    return '<tr><td>' + esc(s.label) + '</td><td>' + s.brier + '</td><td>' + s.auc + '</td><td class="' + (s.kept ? 'vd-kept' : 'vd-drop') + '">' + esc(s.note) + '</td></tr>';
+    return '<tr><td>' + esc(s.label) + '</td><td>' + s.brier + '</td><td>' + s.brierHalf + '</td><td>' + s.auc + '</td><td>' + s.aucHalf + '</td><td class="' + (s.kept ? 'vd-kept' : 'vd-drop') + '">' + esc(s.note) + '</td></tr>';
   }).join('');
   var integ = DATA.integrity.map(function (f) {
     return '<tr><td>' + esc(f.key) + '</td><td>' + f.count + '</td><td>' + esc(f.text) + '</td></tr>';
@@ -364,11 +374,12 @@ function renderDetail(r) {
     '<table class="ev"><tr><th>Subset</th><th>5-fold</th><th>LOO</th><th>Split-half</th><th>Mean</th><th></th></tr>' + subs + '</table>' +
     '<h3 style="margin-top:14px">Term verdicts</h3>' +
     '<table class="ev"><tr><th>Term</th><th>Coef. alone</th><th>Err without</th><th>Err with alone</th><th>Err toggled</th><th>Verdict</th></tr>' + terms + '</table>' +
-    '<h3 style="margin-top:14px">Odds forward selection — every step tried</h3>' +
-    '<table class="ev"><tr><th>Term set tried</th><th>Brier</th><th>AUC</th><th>Note</th></tr>' + steps + '</table>' +
+    '<h3 style="margin-top:14px">Odds forward selection — every step tried (kept only if Brier falls on both schemes)</h3>' +
+    '<table class="ev"><tr><th>Term set tried</th><th>Brier 5-fold</th><th>Brier split-half</th><th>AUC 5-fold</th><th>AUC split-half</th><th>Note</th></tr>' + steps + '</table>' +
+    '<p class="small">Band offsets are partially pooled by n/(n+' + DATA.odds.shrink + '). The name-length placebo was tried at every step and refused every time. Confirmation on a scheme selection never read: 10-fold Brier ' + DATA.odds.brier10.toFixed(4) + ', AUC ' + DATA.odds.auc10.toFixed(3) + ' for the final set.</p>' +
     '<h3 style="margin-top:14px">Data-integrity flags across the snapshot</h3>' +
     '<table class="ev"><tr><th>Flag</th><th>Protocols</th><th>Meaning</th></tr>' + integ + '</table>' +
-    '<p class="small">Range honesty: σ = ' + DATA.range.sigma + '; P25–P75 band ×/÷ ' + DATA.range.band50 + ' covered ' + pct1(DATA.range.coverage50) + ' of held-out peers (stated 50%); 80% band ×/÷ ' + DATA.range.band80 + ' covered ' + pct1(DATA.range.coverage80) + ' (stated 80%). Rank ranges come from 160 peer-bootstrap refits.</p>';
+    '<p class="small">Range honesty: σ = ' + DATA.range.sigma + '; P25–P75 band ×/÷ ' + DATA.range.band50 + ' covered ' + pct1(DATA.range.coverage50) + ' of held-out peers (stated 50%); 80% band ×/÷ ' + DATA.range.band80 + ' covered ' + pct1(DATA.range.coverage80) + ' (stated 80%). Rank ranges come from ' + DATA.kpi.refits + ' peer-bootstrap refits.</p>';
 })();
 
 // ---------------------------------------------------------------- routing

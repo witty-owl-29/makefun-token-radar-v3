@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Token Radar radar-5 — every term fitted, tested held out, kept or dropped</title>
+<title>Token Radar radar-6 — every term fitted, tested held out twice, kept or dropped</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
 <header class="head">
   <div class="head-in">
     <div>
-      <h1>TOKEN RADAR <span class="ver">radar-5</span></h1>
-      <p class="sub">Pre-token protocols ranked by implied value. Eight value models and five odds terms were fitted on the snapshot's own peers and tested held out three ways — the evidence is on this cover, not below it.</p>
+      <h1>TOKEN RADAR <span class="ver">radar-6</span></h1>
+      <p class="sub">Pre-token protocols ranked by implied value. Ten value models tested held out three ways; sixteen odds terms gated on two held-out schemes at once. Full evidence in the Model tab; the board is the cover.</p>
     </div>
     <div class="head-meta" id="head-meta"></div>
   </div>
@@ -20,10 +20,7 @@
     <div class="panel" id="acct"></div>
     <div class="panel" id="range-panel"></div>
   </div>
-  <div class="cover-grid">
-    <div class="panel" id="value-evidence"></div>
-    <div class="panel" id="odds-evidence"></div>
-  </div>
+  <div class="selfcheck" id="evidence-line"></div>
   <div class="selfcheck" id="selfcheck"></div>
 </header>
 <nav class="tabs" aria-label="Views">
@@ -75,7 +72,7 @@
       </table>
     </div>
     <button id="more" type="button">Show 25 more</button>
-    <p class="note">Rank range = peer-bootstrap P25–P75 (model uncertainty). Value band = held-out residual P25–P75, coverage measured on the cover. Net $/h = (expected drop − 12 weeks of gas) ÷ active hours; assumptions in each detail view. Pin up to 3 protocols to compare them side by side.</p>
+    <p class="note">Rank range = peer-bootstrap P25–P75 from 200 refits (model uncertainty). Value band = held-out residual P25–P75, coverage measured on the cover. Net $/h = (expected drop − 20 transactions of gas) ÷ active hours; Farm now must also beat the T-bill hurdle on the locked capital. Every detail view prices the row against its nearest live-token comparators and gives a 10-step costed plan. Pin up to 3 protocols to compare them side by side.</p>
   </section>
   <section id="tab-ledger" aria-label="All 758 protocols accounted for" hidden>
     <div id="ledger-body"></div>

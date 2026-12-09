@@ -45,7 +45,7 @@ section{background:var(--panel);border:1px solid var(--line);border-radius:0 6px
 .tablewrap{overflow-x:auto}
 table#board-table{width:100%;border-collapse:collapse;font-size:12.5px}
 #board-table th{text-align:left;color:var(--mut);border-bottom:2px solid var(--line);padding:4px 5px;cursor:pointer;white-space:nowrap}
-#board-table td{padding:2px 5px;border-bottom:1px solid #1e2632;vertical-align:middle}
+#board-table td{padding:1px 5px;border-bottom:1px solid #1e2632;vertical-align:middle;font-size:12px}
 #board-table tbody tr{cursor:pointer}
 #board-table tbody tr:hover{background:#1a2230}
 .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -92,4 +92,12 @@ a{color:var(--blue)}
 footer{padding:4px 20px 18px;color:var(--mut);font-size:12px}
 h2.sec{margin:4px 0 8px;font-size:16px}
 .small{font-size:12px;color:var(--mut)}
+#board-table tbody tr.row-t-farm td:first-child{border-left:3px solid var(--acc)}
+#board-table tbody tr.row-t-marg td:first-child{border-left:3px solid var(--acc2)}
+#board-table tbody tr.row-t-skip td:first-child{border-left:3px solid #5b3a44}
+.rankbar{position:relative;height:12px;background:#232d3d;border-radius:4px;margin:6px 0 3px;max-width:640px}
+.rankbar .rb-range{position:absolute;top:2px;height:8px;background:#2c4a6b;border-radius:3px}
+.rankbar .rb-at{position:absolute;top:1px;width:3px;height:10px;background:var(--acc2);border-radius:2px}
+table.plan td.pn{font-weight:700;color:var(--acc);text-align:center}
+table.plan td{font-size:11.5px}
 @media(max-width:900px){.kpis{grid-template-columns:repeat(3,1fr)}.cover-grid,.d-grid{grid-template-columns:1fr}}

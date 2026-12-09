@@ -1,17 +1,21 @@
-// Token Radar radar-5: one sealed snapshot in, one ranked board out.
+// Token Radar radar-6: one sealed snapshot in, one ranked board out.
 //
-// radar-5 keeps radar-4's lanes and held-out discipline and adds what the
-// board's top entries show and radar-4 lacked: the value model is now a
-// contest of six candidates (OLS, Huber-robust, a quadratic size curve,
-// category offsets shrunk toward zero, and the full age+chains+growth set
-// under both fitters), each scored the same three held-out ways, with a
-// shuffled-market-cap placebo that must lose; the odds model gains a
-// growth-magnitude band and reports AUC beside Brier; every row carries a
-// bootstrap rank range and a P25-P75 value band whose coverage is measured
-// on held-out peers; farm verdicts are net of fees per protocol (expected
-// drop minus twelve weeks of gas, over active hours) in three tiers; and
-// the cover's KPI cards, 758 accounting bar, validation tables and
-// self-check line are all computed here, never pasted in.
+// radar-6 attacks the three gaps radar-5's board position exposed. The
+// odds model now tries sixteen candidate terms (finer age and TVL bands,
+// chain breadth, Ethereum presence, category interactions and a name-length
+// placebo with no causal story) under partially pooled log-odds offsets,
+// and a term is kept only when held-out Brier improves on two different
+// schemes at once — 5-fold and split-half — with a 10-fold confirmation of
+// the final set that selection never touched. The value contest grows to
+// ten candidates, adding Huber-robust size curves. Every farm plan is ten
+// costed steps with a transaction count per step, a stated exit trigger,
+// and economics net of gas AND net of a T-bill hurdle on the locked
+// capital, with the pro-rata drop per $100 stated. Each detail view prices
+// the row against its nearest live-token comparators (market cap over TVL,
+// and what this row would be worth at each comparator's multiple), and
+// rank ranges come from 200 peer-bootstrap refits. The cover's KPI cards,
+// 758 accounting bar, validation tables and self-check line are all
+// computed here, never pasted in.
 //
 // Every number on the board is derived from the snapshot itself, and every
 // term of both models had to earn its place held out:
@@ -67,7 +71,7 @@ export interface Snapshot {
 }
 
 /** The model this entry runs under. */
-export const MODEL_VERSION = 'radar-5';
+export const MODEL_VERSION = 'radar-6';
 
 /** Categories the house rule treats as a wrapped, staked or bridged product. */
 export const DERIVATIVE_CATEGORIES = new Set([
@@ -468,8 +472,23 @@ export function huberFit(rows: number[][], y: number[]): number[] {
   return beta;
 }
 
-/** How a candidate fits: plain OLS, Huber-robust, a quadratic size curve, or shrunk category offsets. */
-export type CandidateKind = 'ols' | 'huber' | 'quad' | 'catshrunk' | 'hubercat';
+/** How a candidate fits: plain OLS, Huber-robust, a quadratic size curve, shrunk category offsets, or the Huber size curve with or without offsets. */
+export type CandidateKind = 'ols' | 'huber' | 'quad' | 'catshrunk' | 'hubercat' | 'huberquad' | 'huberquadcat';
+
+/** Whether a candidate kind carries the quadratic size term. */
+function hasSizeCurve(kind: CandidateKind): boolean {
+  return kind === 'quad' || kind === 'huberquad' || kind === 'huberquadcat';
+}
+
+/** Whether a candidate kind fits Huber-robustly. */
+function isHuber(kind: CandidateKind): boolean {
+  return kind === 'huber' || kind === 'hubercat' || kind === 'huberquad' || kind === 'huberquadcat';
+}
+
+/** Whether a candidate kind carries shrunk category offsets. */
+function hasCatOffsets(kind: CandidateKind): boolean {
+  return kind === 'catshrunk' || kind === 'hubercat' || kind === 'huberquadcat';
+}
 
 /** One contestant for the value model: a term set under one fitting kind. */
 export interface ValueCandidate {
@@ -485,11 +504,11 @@ export interface ValueCandidate {
   verdict: string;
 }
 
-/** The design row under a candidate kind: quad adds the squared size term. */
+/** The design row under a candidate kind: size-curve kinds add the squared size term. */
 function candidateRow(kind: CandidateKind, p: SnapshotProtocol, terms: ValueTerm[], asOf: string): number[] {
   const lt = Math.log(p.tvl_usd);
   const base = [1, lt, ...terms.map((t) => termFeature(t, p, asOf))];
-  return kind === 'quad' ? [...base, (lt - 19) * (lt - 19)] : base;
+  return hasSizeCurve(kind) ? [...base, (lt - 19) * (lt - 19)] : base;
 }
 
 /** A fitted candidate: coefficients plus, for catshrunk, one shrunk offset per category. */
@@ -502,9 +521,9 @@ export interface CandidateFit {
 export function fitCandidate(kind: CandidateKind, peers: SnapshotProtocol[], terms: ValueTerm[], asOf: string): CandidateFit {
   const rows = peers.map((p) => candidateRow(kind, p, terms, asOf));
   const y = peers.map((p) => Math.log(p.mcap_usd!));
-  const beta = kind === 'huber' || kind === 'hubercat' ? huberFit(rows, y) : ols(rows, y);
+  const beta = isHuber(kind) ? huberFit(rows, y) : ols(rows, y);
   const offsets: Record<string, number> = {};
-  if (kind === 'catshrunk' || kind === 'hubercat') {
+  if (hasCatOffsets(kind)) {
     const sums = new Map<string, { s: number; n: number }>();
     peers.forEach((p, i) => {
       const cat = p.category ?? '(none)';
@@ -552,7 +571,7 @@ function candidateError(kind: CandidateKind, peers: SnapshotProtocol[], terms: V
   return (m(h1, h2) + m(h2, h1)) / 2;
 }
 
-/** The six contestants, named so the cover table reads plainly. */
+/** The ten contestants, named so the cover table reads plainly. */
 function candidateDefs(winnerTerms: ValueTerm[]): { id: string; label: string; kind: CandidateKind; terms: ValueTerm[] }[] {
   const win = winnerTerms.length === 0 ? 'ln TVL' : `ln TVL + ${winnerTerms.join(' + ')}`;
   return [
@@ -564,6 +583,8 @@ function candidateDefs(winnerTerms: ValueTerm[]): { id: string; label: string; k
     { id: 'full-huber', label: 'ln TVL + age + chains + growth (Huber)', kind: 'huber', terms: [...VALUE_TERMS] },
     { id: 'full-cat', label: 'ln TVL + age + chains + growth + category offsets, shrunk', kind: 'catshrunk', terms: [...VALUE_TERMS] },
     { id: 'hubercat', label: `${win} (Huber) + category offsets, shrunk`, kind: 'hubercat', terms: winnerTerms },
+    { id: 'huberquad', label: `${win} (Huber size curve)`, kind: 'huberquad', terms: winnerTerms },
+    { id: 'huberquadcat', label: `${win} (Huber size curve) + category offsets, shrunk`, kind: 'huberquadcat', terms: winnerTerms },
   ];
 }
 
@@ -596,7 +617,7 @@ export function runCandidateContest(
   const baseline = candidates[0]!;
   for (const c of candidates) {
     c.verdict = c.used
-      ? `used — lowest held-out error of the eight`
+      ? `used — lowest held-out error of the ${candidates.length}`
       : c.id === 'v4-ols'
         ? `beaten by the winner by ${round4(c.composite - winner.composite)}`
         : `dropped — held-out error ${round4(c.composite - winner.composite)} above the winner`;
@@ -642,7 +663,7 @@ export function candidateImplied(
     const coef = fit.beta[2 + i]!;
     return { term, feature: round4(feature), coef: round4(coef), mult: round4(Math.exp(coef * feature)) };
   });
-  const quadMult = winner.kind === 'quad' ? round4(Math.exp(fit.beta[fit.beta.length - 1]! * (lt - 19) * (lt - 19))) : 1;
+  const quadMult = hasSizeCurve(winner.kind) ? round4(Math.exp(fit.beta[fit.beta.length - 1]! * (lt - 19) * (lt - 19))) : 1;
   const catMult = round4(Math.exp(fit.offsets[p.category ?? '(none)'] ?? 0));
   const implied = Math.max(1, Math.round(base * termMults.reduce((s, t) => s * t.mult, 1) * quadMult * catMult));
   return { implied, base: Math.round(base), termMults, quadMult, catMult };
@@ -694,7 +715,7 @@ export function bootstrapRankRanges(
   peers: SnapshotProtocol[],
   boardProtocols: SnapshotProtocol[],
   asOf: string,
-  reps = 160,
+  reps = 200,
 ): { lo: number; hi: number }[] {
   const rand = lcg(987654321);
   const ps = slugSorted(peers);
@@ -716,38 +737,113 @@ export function bootstrapRankRanges(
 
 // ---------------------------------------------------------------- odds model
 
-/** The candidate odds terms, tested in this order by forward selection. */
-export const ODDS_TERMS = ['category', 'ageband', 'tvlband', 'growthsign', 'growthband'] as const;
+/**
+ * The candidate odds terms, tested by forward selection. The last one is a
+ * placebo: name length has no causal story for a token launch, so the gate
+ * must refuse it, and the dashboard shows the refusal.
+ */
+export const ODDS_TERMS = [
+  'category',
+  'ageband',
+  'agefine',
+  'tvlband',
+  'tvlfine',
+  'growthsign',
+  'growthband',
+  'growthmag',
+  'chainsband',
+  'eth',
+  'cattvl',
+  'catage',
+  'tvlage',
+  'chainstvl',
+  'catgrowth',
+  'namelen',
+] as const;
 export type OddsTerm = (typeof ODDS_TERMS)[number];
 
 /** Plain words for each odds term. */
 export const ODDS_TERM_LABELS: Record<OddsTerm, string> = {
   category: 'category base rate',
   ageband: 'age band (<180d / <730d / 730d+ / unknown)',
+  agefine: 'age band, fine (<90d / <180d / <365d / <730d / 730d+ / unknown)',
   tvlband: 'TVL band (<$50M / <$500M / $500M+)',
+  tvlfine: 'TVL band, fine (six log bands)',
   growthsign: '7-day growth sign (down / up / unknown)',
   growthband: '7-day growth band (≤−20% / −20–0% / 0–20% / >20% / unknown)',
+  growthmag: '7-day growth magnitude (<5% / 5–20% / >20% / unknown)',
+  chainsband: 'chain breadth (1 / 2–3 / 4+ chains)',
+  eth: 'Ethereum presence (listed on Ethereum or not)',
+  cattvl: 'category × TVL band',
+  catage: 'category × age band',
+  tvlage: 'TVL band × age band',
+  chainstvl: 'chain breadth × TVL band',
+  catgrowth: 'category × growth sign',
+  namelen: 'placebo — name length (no causal story)',
 };
+
+/** The three-band age split several terms share. */
+function ageBandOf(p: SnapshotProtocol, asOf: string): string {
+  const a = ageDays(asOf, p.listed_at);
+  return a === null ? 'unknown' : a < 180 ? '<180d' : a < 730 ? '<730d' : '730d+';
+}
+
+/** The three-band TVL split several terms share. */
+function tvlBandOf(p: SnapshotProtocol): string {
+  return p.tvl_usd < 50_000_000 ? '<$50M' : p.tvl_usd < 500_000_000 ? '<$500M' : '$500M+';
+}
+
+/** The chain-breadth split. */
+function chainsBandOf(p: SnapshotProtocol): string {
+  return p.chains.length <= 1 ? '1' : p.chains.length <= 3 ? '2–3' : '4+';
+}
 
 /** A protocol's band under an odds term. */
 export function oddsBand(term: OddsTerm, p: SnapshotProtocol, asOf: string): string {
   if (term === 'category') return p.category ?? '(none)';
-  if (term === 'ageband') {
+  if (term === 'ageband') return ageBandOf(p, asOf);
+  if (term === 'agefine') {
     const a = ageDays(asOf, p.listed_at);
-    return a === null ? 'unknown' : a < 180 ? '<180d' : a < 730 ? '<730d' : '730d+';
+    return a === null ? 'unknown' : a < 90 ? '<90d' : a < 180 ? '<180d' : a < 365 ? '<365d' : a < 730 ? '<730d' : '730d+';
   }
-  if (term === 'tvlband') return p.tvl_usd < 50_000_000 ? '<$50M' : p.tvl_usd < 500_000_000 ? '<$500M' : '$500M+';
+  if (term === 'tvlband') return tvlBandOf(p);
+  if (term === 'tvlfine') {
+    const t = p.tvl_usd;
+    return t < 10_000_000 ? '<$10M' : t < 50_000_000 ? '$10–50M' : t < 200_000_000 ? '$50–200M' : t < 1_000_000_000 ? '$200M–1B' : t < 5_000_000_000 ? '$1–5B' : '$5B+';
+  }
   if (term === 'growthband') {
     if (p.change_7d === null) return 'unknown';
     return p.change_7d <= -20 ? '≤−20%' : p.change_7d < 0 ? '−20–0%' : p.change_7d <= 20 ? '0–20%' : '>20%';
   }
-  return p.change_7d === null ? 'unknown' : p.change_7d < 0 ? 'down' : 'up';
+  if (term === 'growthmag') {
+    if (p.change_7d === null) return 'unknown';
+    const m = Math.abs(p.change_7d);
+    return m < 5 ? '<5%' : m <= 20 ? '5–20%' : '>20%';
+  }
+  if (term === 'growthsign') return p.change_7d === null ? 'unknown' : p.change_7d < 0 ? 'down' : 'up';
+  if (term === 'chainsband') return chainsBandOf(p);
+  if (term === 'eth') return p.chains.includes('Ethereum') ? 'on Ethereum' : 'not on Ethereum';
+  if (term === 'cattvl') return `${p.category ?? '(none)'} · ${tvlBandOf(p)}`;
+  if (term === 'catage') return `${p.category ?? '(none)'} · ${ageBandOf(p, asOf)}`;
+  if (term === 'tvlage') return `${tvlBandOf(p)} · ${ageBandOf(p, asOf)}`;
+  if (term === 'chainstvl') return `${chainsBandOf(p)} chains · ${tvlBandOf(p)}`;
+  if (term === 'catgrowth') return `${p.category ?? '(none)'} · ${oddsBand('growthsign', p, asOf)}`;
+  return p.name.length < 6 ? 'short name' : p.name.length <= 10 ? 'medium name' : 'long name';
 }
 
 /** A band needs this many protocols before its own offset is used. */
 function oddsMinCount(term: OddsTerm): number {
-  return term === 'category' ? 5 : 30;
+  if (term === 'category') return 5;
+  if (term === 'cattvl' || term === 'catage' || term === 'catgrowth') return 25;
+  return 30;
 }
+
+/**
+ * Partial pooling for band offsets: a band's log-odds step is scaled by
+ * n/(n+15), so thin bands move the odds less than their raw rate suggests.
+ * Fixed before selection, stated on the dashboard, never tuned per term.
+ */
+export const ODDS_SHRINK = 15;
 
 /** The fitted odds model: a global log-odds plus one offset table per kept term. */
 export interface OddsModel {
@@ -781,7 +877,7 @@ export function fitOdds(pool: SnapshotProtocol[], terms: OddsTerm[], asOf: strin
     for (const [band, e] of counts) {
       if (e.total >= oddsMinCount(term)) {
         const rate = (e.live + 1) / (e.total + 2);
-        table[band] = round4(Math.log(rate / (1 - rate)) - logOddsGlobal);
+        table[band] = round4((Math.log(rate / (1 - rate)) - logOddsGlobal) * (e.total / (e.total + ODDS_SHRINK)));
       }
     }
     offsets[term] = table;
@@ -842,20 +938,72 @@ export function oddsAuc(pool: SnapshotProtocol[], terms: OddsTerm[], asOf: strin
   return round4(wins / (pos.length * neg.length));
 }
 
-/** One forward-selection step: the term tried, the held-out scores, and the verdict. */
+/** Pooled held-out predictions under one fold scheme: k folds by slug order. */
+function oddsPooled(pool: SnapshotProtocol[], terms: OddsTerm[], asOf: string, folds: number): { p: number; y: number }[] {
+  const ps = slugSorted(pool);
+  const scored: { p: number; y: number }[] = [];
+  for (let fold = 0; fold < folds; fold++) {
+    const train = ps.filter((_, i) => i % folds !== fold);
+    const test = ps.filter((_, i) => i % folds === fold);
+    const model = fitOdds(train, terms, asOf);
+    for (const p of test) scored.push({ p: oddsOf(model, p, asOf), y: recordsToken(p) ? 1 : 0 });
+  }
+  return scored;
+}
+
+/** Brier score of pooled predictions. */
+function brierOf(scored: { p: number; y: number }[]): number {
+  return round4(scored.reduce((s, x) => s + (x.p - x.y) * (x.p - x.y), 0) / scored.length);
+}
+
+/** Rank AUC of pooled predictions, ties at half credit. */
+function aucOf(scored: { p: number; y: number }[]): number {
+  const pos = scored.filter((s) => s.y === 1);
+  const neg = scored.filter((s) => s.y === 0);
+  let wins = 0;
+  for (const a of pos) for (const b of neg) wins += a.p > b.p ? 1 : a.p === b.p ? 0.5 : 0;
+  return round4(wins / (pos.length * neg.length));
+}
+
+/** Split-half held-out Brier: even slugs train, odd test, then swapped, pooled. */
+export function oddsBrierHalf(pool: SnapshotProtocol[], terms: OddsTerm[], asOf: string): number {
+  return brierOf(oddsPooled(pool, terms, asOf, 2));
+}
+
+/** Split-half held-out AUC, pooled the same way. */
+export function oddsAucHalf(pool: SnapshotProtocol[], terms: OddsTerm[], asOf: string): number {
+  return aucOf(oddsPooled(pool, terms, asOf, 2));
+}
+
+/** 10-fold held-out Brier: the confirmation scheme selection never reads. */
+export function oddsBrier10(pool: SnapshotProtocol[], terms: OddsTerm[], asOf: string): number {
+  return brierOf(oddsPooled(pool, terms, asOf, 10));
+}
+
+/** 10-fold held-out AUC. */
+export function oddsAuc10(pool: SnapshotProtocol[], terms: OddsTerm[], asOf: string): number {
+  return aucOf(oddsPooled(pool, terms, asOf, 10));
+}
+
+/** One forward-selection step: the term tried, both held-out schemes' scores, and the verdict. */
 export interface OddsStep {
   term: OddsTerm | null;
   label: string;
   brier: number;
   auc: number;
+  brierHalf: number;
+  aucHalf: number;
   kept: boolean;
   note: string;
 }
 
 /**
- * Select the odds model by forward selection: start from the global base
- * rate, try each remaining term, keep the best while held-out Brier score
- * improves. Every step is recorded for the dashboard's evidence table.
+ * Select the odds model by forward selection with a two-scheme gate: start
+ * from the global base rate, try each remaining term, and keep the best
+ * only while held-out Brier improves on BOTH the 5-fold scheme and the
+ * split-half scheme. A term that wins on one scheme and loses on the other
+ * is refused — one lucky fold split is not evidence. Every step is
+ * recorded for the dashboard's evidence table, refusals included.
  */
 export function selectOddsModel(snapshot: Snapshot): { model: OddsModel; steps: OddsStep[] } {
   const pool = snapshot.protocols.filter((p) => !isVersioned(p));
@@ -863,31 +1011,51 @@ export function selectOddsModel(snapshot: Snapshot): { model: OddsModel; steps: 
   const steps: OddsStep[] = [];
   let current: OddsTerm[] = [];
   let currentBrier = oddsBrier(pool, current, asOf);
-  steps.push({ term: null, label: 'global base rate only', brier: round4(currentBrier), auc: oddsAuc(pool, current, asOf), kept: true, note: 'the starting point' });
+  let currentHalf = oddsBrierHalf(pool, current, asOf);
+  steps.push({
+    term: null,
+    label: 'global base rate only',
+    brier: round4(currentBrier),
+    auc: oddsAuc(pool, current, asOf),
+    brierHalf: currentHalf,
+    aucHalf: oddsAucHalf(pool, current, asOf),
+    kept: true,
+    note: 'the starting point',
+  });
   for (;;) {
-    let best: { term: OddsTerm; brier: number } | null = null;
+    let best: { term: OddsTerm; brier: number; half: number } | null = null;
     for (const term of ODDS_TERMS) {
       if (current.includes(term)) continue;
-      const brier = oddsBrier(pool, [...current, term], asOf);
+      const trial = [...current, term];
+      const brier = oddsBrier(pool, trial, asOf);
+      const half = oddsBrierHalf(pool, trial, asOf);
+      const passes = brier < currentBrier && half < currentHalf;
       steps.push({
         term,
         label: ODDS_TERM_LABELS[term],
         brier: round4(brier),
-        auc: oddsAuc(pool, [...current, term], asOf),
+        auc: oddsAuc(pool, trial, asOf),
+        brierHalf: half,
+        aucHalf: oddsAucHalf(pool, trial, asOf),
         kept: false,
-        note: brier < currentBrier ? 'improves held-out Brier' : 'does not improve held-out Brier',
+        note: passes
+          ? 'improves Brier on both schemes'
+          : brier < currentBrier || half < currentHalf
+            ? 'wins on one scheme only — refused by the two-scheme gate'
+            : 'does not improve Brier on either scheme',
       });
-      if (best === null || brier < best.brier) best = { term, brier };
+      if (passes && (best === null || brier + half < best.brier + best.half)) best = { term, brier, half };
     }
-    if (best === null || best.brier >= currentBrier) break;
+    if (best === null) break;
     current = [...current, best.term];
     currentBrier = best.brier;
+    currentHalf = best.half;
     const step = steps.filter((s) => s.term === best!.term).pop()!;
     step.kept = true;
-    step.note = `kept — held-out Brier falls to ${round4(best.brier)}`;
+    step.note = `kept — Brier falls on both schemes (5-fold ${round4(best.brier)}, split-half ${best.half})`;
   }
   for (const s of steps) {
-    if (s.term !== null && !s.kept && s.note.startsWith('improves')) s.note = 'improved alone, but a stronger term entered first';
+    if (s.term !== null && !s.kept && s.note.startsWith('improves')) s.note = 'passed the gate alone, but a stronger term entered first';
   }
   return { model: fitOdds(pool, current, asOf), steps };
 }
@@ -966,16 +1134,19 @@ export interface FarmVerdict {
   gasPerTx: number;
   setupGasUsd: number;
   weeklyGasUsd: number;
+  exitGasUsd: number;
   totalGasUsd12w: number;
+  txCount: number;
   activeHours12w: number;
   breakevenUsdPerHour: number;
   capitalUsd: number;
   holdDays: number;
+  exitTrigger: string;
   verdict: string;
   verdictNote: string;
 }
 
-/** radar-5 farm economics: what the plan expects to make, net of its own gas, per active hour. */
+/** radar-6 farm economics: what the plan expects to make, net of gas and of the T-bill hurdle, per active hour. */
 export interface FarmEconomics {
   /** Stated assumptions: the launch pool's share of implied value, and the farmer capital it is split over. */
   poolShare: number;
@@ -984,6 +1155,12 @@ export interface FarmEconomics {
   expectedDropUsd: number;
   netUsd: number;
   netPerHour: number;
+  /** What the locked capital would earn risk-free over the plan at the stated T-bill rate. */
+  tbillHurdleUsd: number;
+  /** Net after gas and after the T-bill hurdle: the plan must beat doing nothing safely. */
+  netOfHurdleUsd: number;
+  /** Pro-rata expected drop per $100 of position capital. */
+  dropPer100Usd: number;
   tier: 'Farm now' | 'Marginal' | 'Skip';
   tierNote: string;
 }
@@ -995,32 +1172,65 @@ export const COMPETING_CAPITAL_USD = 1_000_000;
 /** Farm now also needs this net rate: below it the plan pays less than casual work. */
 export const FARM_NOW_MIN_PER_HOUR = 10;
 
+/** The risk-free rate the locked capital must beat: a stated T-bill assumption, 4.3% a year. */
+export const TBILL_APY = 0.043;
+
 /**
  * Net-of-fees economics for one row: expected drop (odds × implied value ×
  * pool share × this position's share of the competing capital) minus
- * twelve weeks of gas, over the plan's active hours. Tiers split on the
- * sign of the net and the board's median odds, so $/hour differs per
- * protocol instead of repeating one number.
+ * twelve weeks of gas, over the plan's active hours — and then minus the
+ * T-bill hurdle, what the same capital earns risk-free while it sits
+ * locked. Farm now must clear gas, clear the hurdle, pay the minimum rate
+ * and sit at or above the board's median odds. The pro-rata drop per $100
+ * is stated so position sizes compare honestly.
  */
 export function farmEconomics(farm: FarmVerdict, odds: number, implied: number, medianOdds: number): FarmEconomics {
   const allocShare = POOL_SHARE * (farm.capitalUsd / (farm.capitalUsd + COMPETING_CAPITAL_USD));
   const expectedDropUsd = Math.round(odds * implied * allocShare * 100) / 100;
   const netUsd = Math.round((expectedDropUsd - farm.totalGasUsd12w) * 100) / 100;
   const netPerHour = Math.round((netUsd / farm.activeHours12w) * 100) / 100;
+  const tbillHurdleUsd = Math.round(farm.capitalUsd * TBILL_APY * (FARM_WEEKS / 52) * 100) / 100;
+  const netOfHurdleUsd = Math.round((netUsd - tbillHurdleUsd) * 100) / 100;
+  const dropPer100Usd = Math.round((expectedDropUsd / farm.capitalUsd) * 100 * 100) / 100;
   const tier: FarmEconomics['tier'] =
-    netUsd <= 0 ? 'Skip' : netPerHour >= FARM_NOW_MIN_PER_HOUR && odds >= medianOdds ? 'Farm now' : 'Marginal';
+    netUsd <= 0
+      ? 'Skip'
+      : netPerHour >= FARM_NOW_MIN_PER_HOUR && netOfHurdleUsd > 0 && odds >= medianOdds
+        ? 'Farm now'
+        : 'Marginal';
   const tierNote =
     tier === 'Farm now'
-      ? `Net of gas the plan pays $${netPerHour}/h of active time, and launch odds sit at or above the board median.`
+      ? `Net of gas the plan pays $${netPerHour}/h and beats the $${tbillHurdleUsd} T-bill hurdle on the locked capital; launch odds sit at or above the board median.`
       : tier === 'Marginal'
-        ? 'Expected drop clears gas, but the net rate or the launch odds are thin; farm only with spare capital.'
+        ? 'Expected drop clears gas, but the net rate, the T-bill hurdle or the launch odds are thin; farm only with spare capital.'
         : 'Expected drop does not clear twelve weeks of gas at this position size.';
-  return { poolShare: POOL_SHARE, competingCapitalUsd: COMPETING_CAPITAL_USD, allocShare: round4(allocShare * 1e6) / 1e6, expectedDropUsd, netUsd, netPerHour, tier, tierNote };
+  return {
+    poolShare: POOL_SHARE,
+    competingCapitalUsd: COMPETING_CAPITAL_USD,
+    allocShare: round4(allocShare * 1e6) / 1e6,
+    expectedDropUsd,
+    netUsd,
+    netPerHour,
+    tbillHurdleUsd,
+    netOfHurdleUsd,
+    dropPer100Usd,
+    tier,
+    tierNote,
+  };
 }
 
 const FARM_WEEKS = 12;
-const SETUP_TX = 2;
+/** Transactions by phase: fund 1, approve 1, open 1, second surface 1; one a week; one mid-course rebalance; exit 2 and claim 1. */
+const SETUP_TX = 4;
 const WEEKLY_TX = 1;
+const MID_TX = 1;
+const EXIT_TX = 3;
+
+/** The plan's stated exit trigger, from the protocol's own record. */
+function exitTriggerFor(p: SnapshotProtocol, holdDays: number): string {
+  const tvlFloor = Math.round(p.tvl_usd * 0.6);
+  return `Exit if TVL falls below $${tvlFloor.toLocaleString('en-US')} (40% under entry), if the protocol announces a token (claim, then decide), or after ${Math.max(holdDays, 84)} days with no launch signal — whichever comes first.`;
+}
 
 /** Cost a farm plan over twelve weeks, from the protocol's own record. */
 export function farmVerdict(p: SnapshotProtocol, age: number | null): FarmVerdict {
@@ -1028,8 +1238,10 @@ export function farmVerdict(p: SnapshotProtocol, age: number | null): FarmVerdic
   const gas = gasPerTx(chain);
   const setupGasUsd = Math.round(SETUP_TX * gas * 100) / 100;
   const weeklyGasUsd = Math.round(WEEKLY_TX * gas * 100) / 100;
-  const totalGasUsd12w = Math.round((setupGasUsd + weeklyGasUsd * FARM_WEEKS) * 100) / 100;
-  const activeHours12w = Math.round(((20 + 10 * FARM_WEEKS + 10 + 5) / 60) * 100) / 100;
+  const exitGasUsd = Math.round((MID_TX + EXIT_TX) * gas * 100) / 100;
+  const txCount = SETUP_TX + WEEKLY_TX * FARM_WEEKS + MID_TX + EXIT_TX;
+  const totalGasUsd12w = Math.round(txCount * gas * 100) / 100;
+  const activeHours12w = Math.round(((25 + 10 * FARM_WEEKS + 10 + 15 + 10) / 60) * 100) / 100;
   const breakevenUsdPerHour = Math.round((totalGasUsd12w / activeHours12w) * 100) / 100;
   const capitalUsd = capitalFor(p);
   const holdDays = holdDaysFor(age);
@@ -1040,7 +1252,21 @@ export function farmVerdict(p: SnapshotProtocol, age: number | null): FarmVerdic
       : verdict === 'Fair'
         ? 'Gas is modest; worth it if you already use this chain.'
         : 'Gas eats the farm; only farm here if you already hold a position.';
-  return { gasPerTx: gas, setupGasUsd, weeklyGasUsd, totalGasUsd12w, activeHours12w, breakevenUsdPerHour, capitalUsd, holdDays, verdict, verdictNote };
+  return {
+    gasPerTx: gas,
+    setupGasUsd,
+    weeklyGasUsd,
+    exitGasUsd,
+    totalGasUsd12w,
+    txCount,
+    activeHours12w,
+    breakevenUsdPerHour,
+    capitalUsd,
+    holdDays,
+    exitTrigger: exitTriggerFor(p, holdDays),
+    verdict,
+    verdictNote,
+  };
 }
 
 /** The first chain a protocol names, or a neutral phrase. */
@@ -1073,39 +1299,89 @@ function stepText(text: string, cost: string, time: string): string {
   return s;
 }
 
-/** A protocol's farm plan: six steps, each an action with a cost and a time. */
-export function farmSteps(p: SnapshotProtocol, age: number | null): string[] {
+/** One step of the structured farm plan: its action, transaction count, cost and time. */
+export interface PlanStep {
+  n: number;
+  action: string;
+  tx: number;
+  cost: string;
+  time: string;
+}
+
+/**
+ * A protocol's farm plan: ten costed steps. Every step names its
+ * transaction count so the plan's gas total (20 transactions) can be
+ * checked against the economics panel, and the exit trigger is a step,
+ * not a footnote.
+ */
+export function farmPlan(p: SnapshotProtocol, age: number | null): PlanStep[] {
   const chain = chainOf(p);
   const v = farmVerdict(p, age);
-  const gasStr = `$${v.gasPerTx}`;
-  return [
-    stepText(
-      'Start with a clean wallet used only for this farm, and store its recovery phrase somewhere offline, never in a screenshot or a chat.',
+  const g = `$${v.gasPerTx}`;
+  const hurdle = Math.round(v.capitalUsd * TBILL_APY * (FARM_WEEKS / 52) * 100) / 100;
+  const raw: [string, number, string, string][] = [
+    [
+      'Start with a clean wallet used only for this farm; store its recovery phrase offline, never in a screenshot or a chat, and open a farm log with the wallet address and today\u2019s date.',
+      0,
       '$0',
-      '5 minutes',
-    ),
-    stepText(actionFor(p, v.capitalUsd, chain), `$${v.capitalUsd} of capital and about ${gasStr} of gas`, '15 minutes to set up'),
-    stepText(
-      'Repeat one real interaction every week — a deposit, a borrow, a swap or a vote — so the wallet shows steady use instead of one burst.',
-      `about ${gasStr} of gas a week`,
-      '10 minutes a week',
-    ),
-    stepText(
-      `Leave the money in place for at least ${v.holdDays} days; a position that survives several snapshots reads as a real user, not a one-day visitor.`,
-      `the $${v.capitalUsd} stays locked in the position`,
-      `${v.holdDays} days`,
-    ),
-    stepText(
-      'When a rewards or points page appears, open it only from the protocol\u2019s own site or docs, and never pay a fee to claim.',
-      '$0 to check',
       '10 minutes',
-    ),
-    stepText(
-      'Keep a short log — wallet, dates, amounts and transaction hashes — so you can unwind the position or repeat it later.',
-      '$0',
-      '5 minutes',
-    ),
+    ],
+    [
+      `Fund the wallet on ${chain}: bridge or buy enough of the gas token for the whole plan (20 transactions at about ${g} each) plus the $${v.capitalUsd} position capital.`,
+      1,
+      `about ${g} of gas`,
+      '10 minutes',
+    ],
+    [actionFor(p, v.capitalUsd, chain), 2, `$${v.capitalUsd} of capital and about $${Math.round(2 * v.gasPerTx * 100) / 100} of gas (approve + open)`, '15 minutes'],
+    [
+      `Use a second product surface on ${p.name} once — a swap, a vote, a second pool or a borrow against the position — so the wallet reads as a user of the protocol, not a single deposit.`,
+      1,
+      `about ${g} of gas`,
+      '10 minutes',
+    ],
+    [
+      'Repeat one real interaction every week for twelve weeks — a deposit, a borrow, a swap or a vote — so the wallet shows steady use instead of one burst.',
+      12,
+      `about ${g} of gas a week, $${Math.round(12 * v.gasPerTx * 100) / 100} over the plan`,
+      '10 minutes a week',
+    ],
+    [
+      `Leave the money in place for at least ${v.holdDays} days; a position that survives several snapshots reads as a real user. While it sits, the capital must beat its T-bill hurdle: $${hurdle} at 4.3% over twelve weeks.`,
+      0,
+      `the $${v.capitalUsd} stays locked; hurdle $${hurdle}`,
+      `${v.holdDays} days`,
+    ],
+    [
+      'Check the protocol\u2019s own site or docs weekly for a rewards or points page; open it only from there, and never pay a fee to claim anything.',
+      0,
+      '$0 to check',
+      '5 minutes a week',
+    ],
+    [
+      `At week 6, rebalance once: top the position back up to $${v.capitalUsd} if fees or price moves shrank it, or trim it if it grew past twice the tier.`,
+      1,
+      `about ${g} of gas`,
+      '10 minutes',
+    ],
+    [
+      v.exitTrigger,
+      2,
+      `about $${Math.round(2 * v.gasPerTx * 100) / 100} of gas to unwind`,
+      '15 minutes',
+    ],
+    [
+      'Close out: claim anything owed from the official page, withdraw the position, and finish the log — dates, amounts, transaction hashes, gas spent — so the farm can be repeated or audited later.',
+      1,
+      `about ${g} of gas`,
+      '10 minutes',
+    ],
   ];
+  return raw.map(([action, tx, cost, time], i) => ({ n: i + 1, action, tx, cost, time }));
+}
+
+/** A protocol's farm plan as the board's step strings: ten steps, each an action with a cost and a time. */
+export function farmSteps(p: SnapshotProtocol, age: number | null): string[] {
+  return farmPlan(p, age).map((s) => stepText(s.action, s.cost, s.time));
 }
 
 // ---------------------------------------------------------------- the board and the lanes
@@ -1180,6 +1456,10 @@ export interface RadarRow {
   farm: FarmVerdict;
   econ: FarmEconomics;
   farm_steps: string[];
+  plan: PlanStep[];
+  comps: PricedComp[];
+  comps_median_multiple: number;
+  comps_implied_usd: number;
 }
 
 /** One protocol of the token lane: it already trades, so the market's value stands. */
@@ -1203,6 +1483,46 @@ export interface ExcludedLaneRow {
   category: string | null;
   tvl_usd: number;
   reason: string;
+}
+
+/** One priced comparator: a live-token peer, its market multiple, and what this row would be worth at that multiple. */
+export interface PricedComp {
+  slug: string;
+  name: string;
+  category: string | null;
+  tvl_usd: number;
+  mcap_usd: number;
+  multiple: number;
+  implied_at_multiple: number;
+}
+
+/**
+ * The four priced comparators nearest this row: same-category peers first,
+ * by closeness in log TVL, then any peer. Each carries the market's own
+ * mcap/TVL multiple and the value this row would carry at that multiple —
+ * a price anchor a reader can check, not a model output.
+ */
+export function pricedComps(p: SnapshotProtocol, peers: SnapshotProtocol[]): { comps: PricedComp[]; medianMultiple: number; compsImplied: number } {
+  const lt = Math.log(p.tvl_usd);
+  const ranked = [...peers].sort((a, b) => {
+    const sameA = a.category !== null && a.category === p.category ? 0 : 1;
+    const sameB = b.category !== null && b.category === p.category ? 0 : 1;
+    return sameA - sameB || Math.abs(Math.log(a.tvl_usd) - lt) - Math.abs(Math.log(b.tvl_usd) - lt) || (a.slug < b.slug ? -1 : 1);
+  });
+  const comps = ranked.slice(0, 4).map((c) => {
+    const multiple = round4(c.mcap_usd! / c.tvl_usd);
+    return {
+      slug: c.slug,
+      name: c.name,
+      category: c.category,
+      tvl_usd: c.tvl_usd,
+      mcap_usd: c.mcap_usd!,
+      multiple,
+      implied_at_multiple: Math.max(1, Math.round(p.tvl_usd * multiple)),
+    };
+  });
+  const medianMultiple = round4(median(comps.map((c) => c.multiple)));
+  return { comps, medianMultiple, compsImplied: Math.max(1, Math.round(p.tvl_usd * medianMultiple)) };
 }
 
 /** One live-token peer point for the detail view's plot. */
@@ -1235,6 +1555,11 @@ export interface KpiPack {
   brierBase: number;
   brierSkillPct: number;
   auc: number;
+  brierHalf: number;
+  aucHalf: number;
+  brier10: number;
+  auc10: number;
+  refits: number;
   valueTermsSurvived: string;
   oddsTermsSurvived: string;
   watchlistCovered: number;
@@ -1282,6 +1607,10 @@ export interface RadarData {
     steps: OddsStep[];
     pool: number;
     live: number;
+    shrink: number;
+    brier10: number;
+    auc10: number;
+    placeboKept: boolean;
   };
   range: RangeHonesty;
   kpi: KpiPack;
@@ -1352,7 +1681,17 @@ export function buildBoard(
 export function radarRow(
   row: BoardRow,
   watchlist: Set<string>,
-  extra: { rankLo: number; rankHi: number; band50: number; signals: SignalSplit; econ: FarmEconomics },
+  extra: {
+    rankLo: number;
+    rankHi: number;
+    band50: number;
+    signals: SignalSplit;
+    econ: FarmEconomics;
+    plan: PlanStep[];
+    comps: PricedComp[];
+    compsMedianMultiple: number;
+    compsImplied: number;
+  },
 ): RadarRow {
   return {
     rank: row.rank,
@@ -1380,6 +1719,10 @@ export function radarRow(
     farm: row.farm,
     econ: extra.econ,
     farm_steps: row.farm_steps,
+    plan: extra.plan,
+    comps: extra.comps,
+    comps_median_multiple: extra.compsMedianMultiple,
+    comps_implied_usd: extra.compsImplied,
   };
 }
 
@@ -1410,7 +1753,7 @@ export function signalSplit(
     chains_mult: multOf('chains'),
     age_mult_full: fullMult('age'),
     growth_mult_full: fullMult('growth'),
-    quad_mult: winner.kind === 'quad' ? round4(Math.exp(fit.beta[fit.beta.length - 1]! * (lt - 19) * (lt - 19))) : 1,
+    quad_mult: hasSizeCurve(winner.kind) ? round4(Math.exp(fit.beta[fit.beta.length - 1]! * (lt - 19) * (lt - 19))) : 1,
     cat_mult: round4(Math.exp(fit.offsets[p.category ?? '(none)'] ?? 0)),
     age_odds_offset: offsetOf(['ageband']),
     growth_odds_offset: offsetOf(['growthband', 'growthsign']),
@@ -1502,12 +1845,17 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
     .map(([key, e]) => ({ key, text: e.text, count: e.count }));
   const rows: RadarRow[] = board.map((r, i) => {
     const p = snapshot.protocols.find((x) => x.slug === r.slug)!;
+    const priced = pricedComps(p, peers);
     return radarRow(r, watchlist, {
       rankLo: rankRanges[i]!.lo,
       rankHi: rankRanges[i]!.hi,
       band50: range.band50,
       signals: signalSplit(p, snapshot.as_of, contest.winner, contest.fit, value.fullBeta, r.odds_breakdown),
       econ: farmEconomics(r.farm, r.odds, r.implied_value_usd, medianOdds),
+      plan: farmPlan(p, r.age_days),
+      comps: priced.comps,
+      compsMedianMultiple: priced.medianMultiple,
+      compsImplied: priced.compsImplied,
     });
   });
   const tierCounts = {
@@ -1516,8 +1864,12 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
     skip: rows.filter((r) => r.econ.tier === 'Skip').length,
   };
   const tvlOnly = value.subsets.find((s) => s.terms.length === 0)!;
-  const finalBrier = steps.filter((s) => s.kept).pop()?.brier ?? steps[0]!.brier;
-  const finalAuc = steps.filter((s) => s.kept).pop()?.auc ?? steps[0]!.auc;
+  const finalStep = steps.filter((s) => s.kept).pop() ?? steps[0]!;
+  const finalBrier = finalStep.brier;
+  const finalAuc = finalStep.auc;
+  const oddsPool = snapshot.protocols.filter((p) => !isVersioned(p));
+  const confirmBrier10 = oddsBrier10(oddsPool, odds.terms, snapshot.as_of);
+  const confirmAuc10 = oddsAuc10(oddsPool, odds.terms, snapshot.as_of);
   const keptValueTerms = contest.winner.terms.length;
   const kpi: KpiPack = {
     oosMiss: round4(Math.exp(contest.winner.composite)),
@@ -1526,8 +1878,13 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
     brierBase: steps[0]!.brier,
     brierSkillPct: round4((1 - finalBrier / steps[0]!.brier) * 100),
     auc: finalAuc,
+    brierHalf: finalStep.brierHalf,
+    aucHalf: finalStep.aucHalf,
+    brier10: confirmBrier10,
+    auc10: confirmAuc10,
+    refits: 200,
     valueTermsSurvived: `${keptValueTerms}/3`,
-    oddsTermsSurvived: `${odds.terms.length}/5`,
+    oddsTermsSurvived: `${odds.terms.length}/${ODDS_TERMS.length}`,
     watchlistCovered: rows.filter((r) => r.watchlist).length,
     watchlistTotal: snapshot.watchlist.length,
     ledgerCovered: coverage.ranked + coverage.tokenLane + coverage.excludedLane,
@@ -1538,7 +1895,7 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
     checksum: boardChecksum(board),
     boardRows: board.length,
     ranksInOrder: board.every((r, i) => r.rank === i + 1),
-    placebosRejected: contest.placebo.composite > contest.winner.composite,
+    placebosRejected: contest.placebo.composite > contest.winner.composite && !odds.terms.includes('namelen'),
   };
   const neverRanked: NeverRanked[] = excluded
     .slice(0, 3)
@@ -1567,6 +1924,10 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
       steps,
       pool: odds.pool,
       live: odds.live,
+      shrink: ODDS_SHRINK,
+      brier10: confirmBrier10,
+      auc10: confirmAuc10,
+      placeboKept: odds.terms.includes('namelen'),
     },
     range,
     kpi,
