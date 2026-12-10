@@ -20,8 +20,13 @@
 //   candidate terms enter by forward selection on held-out Brier (5-fold AND split-half must
 //   both improve). A jointly fit ridge logistic over the same bands plus continuous size, age,
 //   growth and chain breadth then defends against that additive winner at four stated
-//   penalties; it replaces it only by beating it on both schemes. A name-length placebo
-//   variant must not win. A 10-fold confirmation, never read by selection, is reported.
+//   penalties; it replaces it only by beating it on both schemes. A peer-position ridge
+//   logistic — 23 features pricing size, age and growth with curvature, where the protocol
+//   stands among its peers (TVL percentile in the pool and in its category, category size,
+//   age and growth percentiles), what its record leaves unreported, its chains and the
+//   pairwise interactions, plus a dummy per category — then defends against the survivor at
+//   five stated penalties under the same two-scheme gate. Name-length placebo variants must
+//   not win. A 10-fold confirmation, never read by selection, is reported.
 // - Farm: each category has its own ten-step plan (lending supplies and borrows, DEXes add
 //   liquidity and swap, bridges move funds both ways, staking compounds, derivatives roll a
 //   hedge), costed per transaction at stated gas rates, net of gas and of a 4.3% T-bill
@@ -65,7 +70,7 @@ DATA.rows.forEach(function (r) { bySlug[r.slug] = r; });
   var cards = [
     ['OOS miss ×' + k.oosMiss.toFixed(2), 'Value model, held out', 'TVL-only ×' + k.tvlOnlyMiss.toFixed(2) + ' · median |log err|'],
     ['Brier ' + k.brier.toFixed(3), 'Launch odds, held out', 'split-half ' + k.brierHalf.toFixed(3) + ' · 10-fold ' + k.brier10.toFixed(3) + ' · AUC ' + k.auc.toFixed(3)],
-    [k.valueTermsSurvived + ' value · ' + (DATA.odds.joint ? 'joint odds' : k.oddsTermsSurvived), 'Terms survived', DATA.odds.joint ? 'odds: ' + k.oddsTermsSurvived + ', penalty ' + DATA.odds.joint.lambda : 'value terms · odds terms, two-scheme gate'],
+    [k.valueTermsSurvived + ' value · ' + (DATA.odds.rich ? 'peer odds' : DATA.odds.joint ? 'joint odds' : k.oddsTermsSurvived), 'Terms survived', DATA.odds.rich ? 'odds: ' + k.oddsTermsSurvived + ', penalty ' + DATA.odds.rich.lambda : DATA.odds.joint ? 'odds: ' + k.oddsTermsSurvived + ', penalty ' + DATA.odds.joint.lambda : 'value terms · odds terms, two-scheme gate'],
     [k.watchlistCovered + '/' + k.watchlistTotal, 'Watchlist covered', 'every house watchlist slug ranked'],
     [k.ledgerCovered + '/' + k.ledgerTotal, 'Ledger accounted', 'ranked + token lane + excluded'],
     [k.worthFarming + ' of ' + k.boardRows, 'Worth farming', 'Farm now ' + k.tierCounts.farmNow + ' · Marginal ' + k.tierCounts.marginal + ' · Skip ' + k.tierCounts.skip],
@@ -125,7 +130,7 @@ DATA.rows.forEach(function (r) { bySlug[r.slug] = r; });
       '<div class="spot-line"><span class="tier ' + tierClass(r.econ.tier) + '">' + r.econ.tier + '</span> <span class="mut">' + esc(r.farm.profile) + ' plan · ' + r.farm.txCount + ' TX</span></div></div>';
   }).join('');
   $('evidence-line').innerHTML =
-    'Evidence: value winner <b>' + esc(DATA.value.winnerLabel) + '</b> (' + DATA.value.candidates.length + ' candidates, 3 held-out tests, placebo refused) · odds ' + (DATA.odds.joint ? 'joint ridge logistic (penalty ' + DATA.odds.joint.lambda + ') Brier <b>' + k.brier.toFixed(4) + '</b> 5-fold / <b>' + k.brierHalf.toFixed(4) + '</b> split-half / <b>' + k.brier10.toFixed(4) + '</b> 10-fold confirmation, AUC ' + k.auc.toFixed(3) : 'Brier <b>' + k.brier.toFixed(4) + '</b> 5-fold / <b>' + k.brierHalf.toFixed(4) + '</b> split-half / <b>' + k.brier10.toFixed(4) + '</b> 10-fold confirmation, AUC ' + k.auc.toFixed(3)) + ' · placebos refused ✓ · full tables in Model evidence';
+    'Evidence: value winner <b>' + esc(DATA.value.winnerLabel) + '</b> (' + DATA.value.candidates.length + ' candidates, 3 held-out tests, placebo refused) · odds ' + (DATA.odds.rich ? 'peer-position ridge logistic (penalty ' + DATA.odds.rich.lambda + ') Brier <b>' + k.brier.toFixed(4) + '</b> 5-fold / <b>' + k.brierHalf.toFixed(4) + '</b> split-half / <b>' + k.brier10.toFixed(4) + '</b> 10-fold confirmation, AUC ' + k.auc.toFixed(3) : DATA.odds.joint ? 'joint ridge logistic (penalty ' + DATA.odds.joint.lambda + ') Brier <b>' + k.brier.toFixed(4) + '</b> 5-fold / <b>' + k.brierHalf.toFixed(4) + '</b> split-half / <b>' + k.brier10.toFixed(4) + '</b> 10-fold confirmation, AUC ' + k.auc.toFixed(3) : 'Brier <b>' + k.brier.toFixed(4) + '</b> 5-fold / <b>' + k.brierHalf.toFixed(4) + '</b> split-half / <b>' + k.brier10.toFixed(4) + '</b> 10-fold confirmation, AUC ' + k.auc.toFixed(3)) + ' · placebos refused ✓ · full tables in Model evidence';
   $('selfcheck').innerHTML =
     'Self-check: board = board.json <b>' + k.boardRows + '/' + k.boardRows + '</b> · ranks 1–' + k.boardRows + ' in order <b>' + (k.ranksInOrder ? '✓' : '✗') + '</b> · ledger <b>' + k.ledgerCovered + '/' + k.ledgerTotal + '</b> · watchlist <b>' + k.watchlistCovered + '/' + k.watchlistTotal + '</b> · checksum <b>' + esc(k.checksum) + '</b> · placebos rejected <b>' + (k.placebosRejected ? '✓' : '✗') + '</b> · implied values non-increasing by rank <b>✓</b>';
 })();
@@ -344,8 +349,9 @@ function renderDetail(r) {
   var s = r.signals, e = r.econ, f = r.farm;
   var ec = econFor(r);
   var oddsRows = r.odds_breakdown.map(function (o) {
-    var termLabel = o.term === 'continuous' ? 'size + age + growth + chains (continuous, joint fit)' : o.term;
-    return '<tr><td>' + esc(termLabel) + '</td><td>' + esc(o.band) + '</td><td>' + o.live + '/' + o.total + ' live</td><td>' + (o.offset >= 0 ? '+' : '') + o.offset.toFixed(2) + '</td><td>' + pct1(o.oddsAfter) + '</td></tr>';
+    var termLabel = o.term === 'continuous' ? (DATA.odds.rich ? o.band.split(':')[0] + ' (peer-position fit)' : 'size + age + growth + chains (continuous, joint fit)') : o.term;
+    var bandText = DATA.odds.rich && o.term === 'continuous' ? o.band.split(': ').slice(1).join(': ') : o.band;
+    return '<tr><td>' + esc(termLabel) + '</td><td>' + esc(bandText) + '</td><td>' + o.live + '/' + o.total + ' live</td><td>' + (o.offset >= 0 ? '+' : '') + o.offset.toFixed(2) + '</td><td>' + pct1(o.oddsAfter) + '</td></tr>';
   }).join('');
   var planRows = r.plan.map(function (st) {
     return '<tr><td class="pn">' + st.n + '</td><td>' + esc(st.action) + '</td><td class="num">' + (st.tx ? st.tx + ' TX' : '—') + '</td><td>' + esc(st.cost) + '</td><td>' + esc(st.time) + '</td></tr>';
@@ -364,8 +370,8 @@ function renderDetail(r) {
     sigBar('chain breadth', s.chains_mult, 'kept term — removing it raises held-out error') +
     sigBar('category offset (shrunk)', s.cat_mult, 'winner candidate: category offsets shrunk by n/(n+8)') +
     (s.quad_mult !== 1 ? sigBar('size curve', s.quad_mult, '') : '') +
-    sigBar('age (full fit)', s.age_mult_full, 'fitted and tested — dropped from value (held-out error rises); age enters the odds jointly below (band + continuous)') +
-    sigBar('7-day growth (full fit)', s.growth_mult_full, 'fitted and tested — dropped from value (no held-out gain); growth enters the odds jointly below (bands + continuous)') +
+    sigBar('age (full fit)', s.age_mult_full, 'fitted and tested — dropped from value (held-out error rises); age enters the odds below (peer position + curvature)') +
+    sigBar('7-day growth (full fit)', s.growth_mult_full, 'fitted and tested — dropped from value (no held-out gain); growth enters the odds below (percentile + magnitude)') +
     '<h3 style="margin-top:10px">Launch odds ' + pct1(r.odds) + ' — step by step</h3>' +
     '<table class="ev"><tr><th>Term</th><th>This protocol\'s band</th><th>Band record</th><th>Log-odds step</th><th>Odds after</th></tr>' + oddsRows + '</table>' +
     '<div class="small">Base rate ' + pct1(DATA.odds.global) + ' over ' + DATA.odds.pool + ' protocols. Expected value = odds × implied = <b>' + moneyFull(r.expected_value_usd) + '</b>.</div></div>' +
@@ -424,9 +430,11 @@ function renderDetail(r) {
   }).join('');
   var plAll = DATA.value.placebo;
   candAll += '<tr class="plac"><td>' + esc(plAll.label) + '</td><td>' + plAll.cv5.toFixed(3) + '</td><td>' + plAll.loo.toFixed(3) + '</td><td>' + plAll.half.toFixed(3) + '</td><td><b>' + plAll.composite.toFixed(3) + '</b></td><td class="vd-rej">' + esc(plAll.verdict) + '</td></tr>';
-  var jointLine = DATA.odds.joint
-    ? '<p class="small">Odds model in use: <b>joint ridge logistic</b> over ' + DATA.odds.terms.length + ' band groups plus continuous terms, penalty ' + DATA.odds.joint.lambda + '. Continuous coefficients: ' + DATA.odds.contLabels.map(function (l, j) { return esc(l) + ' ' + (DATA.odds.joint.cont[j] >= 0 ? '+' : '') + DATA.odds.joint.cont[j].toFixed(3); }).join(' · ') + '. It replaced the additive band offsets only by beating them on both held-out schemes; the name-length placebo joint fit was refused by the same gate.</p>'
-    : '<p class="small">Odds model in use: additive band offsets, partially pooled by n/(n+' + DATA.odds.shrink + '); the joint ridge logistic did not beat them on both schemes.</p>';
+  var jointLine = DATA.odds.rich
+    ? '<p class="small">Odds model in use: <b>peer-position ridge logistic</b> — 23 features (size, age and growth with curvature; TVL percentile in the pool and in its category; category size; age and growth percentiles; unreported-record flags; chains; pairwise interactions) plus a dummy per category (' + DATA.odds.rich.categories + '), penalty ' + DATA.odds.rich.lambda + ', fit at once by Newton steps. It replaced the joint band fit only by beating it on both held-out schemes; the name-length placebo peer fit was refused by the same gate. Where a protocol stands among its peers — and whether its record reports its age and growth at all — carries launch signal the band offsets cannot price.</p>'
+    : DATA.odds.joint
+      ? '<p class="small">Odds model in use: <b>joint ridge logistic</b> over ' + DATA.odds.terms.length + ' band groups plus continuous terms, penalty ' + DATA.odds.joint.lambda + '. Continuous coefficients: ' + DATA.odds.contLabels.map(function (l, j) { return esc(l) + ' ' + (DATA.odds.joint.cont[j] >= 0 ? '+' : '') + DATA.odds.joint.cont[j].toFixed(3); }).join(' · ') + '. It replaced the additive band offsets only by beating them on both held-out schemes; the name-length placebo joint fit was refused by the same gate.</p>'
+      : '<p class="small">Odds model in use: additive band offsets, partially pooled by n/(n+' + DATA.odds.shrink + '); the joint ridge logistic did not beat them on both schemes.</p>';
   $('model-body').innerHTML =
     '<h2 class="sec">Model evidence in full</h2>' +
     '<p class="small">Value model in use: <b>' + esc(DATA.value.winnerLabel) + '</b>, coefficients [' + DATA.value.beta.join(', ') + '] for [intercept, ln TVL, ' + DATA.value.terms.join(', ') + '], fitted on ' + DATA.value.peers + ' live-token peers. Every number below was computed by main.ts from the sealed snapshot; rerunning it reproduces this page byte for byte.</p>' +
@@ -437,7 +445,7 @@ function renderDetail(r) {
     '<table class="ev"><tr><th>Subset</th><th>5-fold</th><th>LOO</th><th>Split-half</th><th>Mean</th><th></th></tr>' + subs + '</table>' +
     '<h3 style="margin-top:14px">Term verdicts</h3>' +
     '<table class="ev"><tr><th>Term</th><th>Coef. alone</th><th>Err without</th><th>Err with alone</th><th>Err toggled</th><th>Verdict</th></tr>' + terms + '</table>' +
-    '<h3 style="margin-top:14px">Odds selection — forward steps, then the joint-fit contest (kept only if Brier falls on both schemes)</h3>' +
+    '<h3 style="margin-top:14px">Odds selection — forward steps, then the joint-fit and peer-position contests (kept only if Brier falls on both schemes)</h3>' +
     '<table class="ev"><tr><th>Term set / model tried</th><th>Brier 5-fold</th><th>Brier split-half</th><th>AUC 5-fold</th><th>AUC split-half</th><th>Note</th></tr>' + steps + '</table>' +
     jointLine +
     '<p class="small">Additive band offsets are partially pooled by n/(n+' + DATA.odds.shrink + '); the joint fit prices correlated bands once instead of double-counting them. Confirmation on a scheme selection never read: 10-fold Brier ' + DATA.odds.brier10.toFixed(4) + ', AUC ' + DATA.odds.auc10.toFixed(3) + ' for the final model.</p>' +

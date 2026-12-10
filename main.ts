@@ -1,9 +1,10 @@
-// Token Radar radar-7: a program entry for make.fun's token-radar-01 (Node 22, standard library only).
+// Token Radar radar-8: a program entry for make.fun's token-radar-01 (Node 22, standard library only).
 //
 // It reads the sealed snapshot from /input/snapshot.json (or --input <file|dir>), contests twelve
 // value models by three held-out tests on the snapshot's own live-token peers, selects the odds
 // model by a two-scheme held-out Brier gate (additive band offsets defending against a jointly
-// fit ridge logistic) with a 10-fold confirmation, prices every row
+// fit ridge logistic, the survivor against a peer-position ridge logistic) with a 10-fold
+// confirmation, prices every row
 // against its nearest live-token comparators, ranks every rankable pre-token protocol, and writes the
 // board to /output/board.json with the dashboard's data in
 // /output/data.js. It copies this repository's dashboard/ and screenshots/ to /output, then writes
