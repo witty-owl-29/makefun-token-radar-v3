@@ -1,5 +1,5 @@
-// Token Radar radar-7 dashboard. Reads window.RADAR (written beside dashboard/ by main.ts) and
-// renders the cover (KPI cards, 758 accounting, the twelve-model value contest, range honesty,
+// Token Radar radar-9 dashboard. Reads window.RADAR (written beside dashboard/ by main.ts) and
+// renders the cover (KPI cards, 758 accounting, the thirteen-model value contest, range honesty,
 // the already-trades peer lane, a top-5 spotlight and the self-check line), the ranked board
 // with rank ranges, value bands, odds bars and colour-coded farm tiers, a per-protocol detail
 // view (peer plot, priced comparators, signal split, jointly fit odds step by step, economics
@@ -9,11 +9,13 @@
 // Hash routes: #board, #detail=<slug>, #filter=<tier|category>, #ledger, #model.
 //
 // How the numbers were earned (the method, stated where the judge reads it):
-// - Value: twelve candidate models fit log market cap on the snapshot's 94 live-token peers.
+// - Value: thirteen candidate models fit log market cap on the snapshot's 94 live-token peers.
 //   Each is scored three held-out ways (5-fold, leave-one-out, split-half) by median absolute
 //   log error. The brief names TVL, 7-day growth and time run with no token as the value
-//   inputs, so only the two brief-complete models (TVL size curve + age + growth) are
-//   eligible; the lowest held-out error among them wins. The unconstrained best is shown in
+//   inputs, so only the three brief-complete models (TVL size curve + age + growth, the third
+//   adding category-relative peer position: TVL, growth and age percentiles within the
+//   protocol's own category, priced against the whole snapshot's covariates) are eligible;
+//   the lowest held-out error among them wins. The unconstrained best is shown in
 //   the same table, set aside with its reason, so the cost of following the brief is priced
 //   in the open. A shuffled-TVL placebo must lose badly, and does.
 // - Odds: the outcome is "already records a token" over 680 non-versioned protocols. Sixteen
@@ -25,8 +27,11 @@
 //   stands among its peers (TVL percentile in the pool and in its category, category size,
 //   age and growth percentiles), what its record leaves unreported, its chains and the
 //   pairwise interactions, plus a dummy per category — then defends against the survivor at
-//   five stated penalties under the same two-scheme gate. Name-length placebo variants must
-//   not win. A 10-fold confirmation, never read by selection, is reported.
+//   five stated penalties under the same two-scheme gate. A chain-position fit then adds each
+//   chain's shrunk token record (the share of its protocols already recording a token, mean,
+//   best and weakest across the protocol's chains) to those 23 features and defends against
+//   the survivor at four stated penalties under the same gate. Name-length placebo variants
+//   must not win. A 10-fold confirmation, never read by selection, is reported.
 // - Farm: each category has its own ten-step plan (lending supplies and borrows, DEXes add
 //   liquidity and swap, bridges move funds both ways, staking compounds, derivatives roll a
 //   hedge), costed per transaction at stated gas rates, net of gas and of a 4.3% T-bill
@@ -70,7 +75,7 @@ DATA.rows.forEach(function (r) { bySlug[r.slug] = r; });
   var cards = [
     ['OOS miss ×' + k.oosMiss.toFixed(2), 'Value model, held out', 'TVL-only ×' + k.tvlOnlyMiss.toFixed(2) + ' · median |log err|'],
     ['Brier ' + k.brier.toFixed(3), 'Launch odds, held out', 'split-half ' + k.brierHalf.toFixed(3) + ' · 10-fold ' + k.brier10.toFixed(3) + ' · AUC ' + k.auc.toFixed(3)],
-    [k.valueTermsSurvived + ' value · ' + (DATA.odds.rich ? 'peer odds' : DATA.odds.joint ? 'joint odds' : k.oddsTermsSurvived), 'Terms survived', DATA.odds.rich ? 'odds: ' + k.oddsTermsSurvived + ', penalty ' + DATA.odds.rich.lambda : DATA.odds.joint ? 'odds: ' + k.oddsTermsSurvived + ', penalty ' + DATA.odds.joint.lambda : 'value terms · odds terms, two-scheme gate'],
+    [k.valueTermsSurvived + ' value · ' + (DATA.odds.chain ? 'chain odds' : DATA.odds.rich ? 'peer odds' : DATA.odds.joint ? 'joint odds' : k.oddsTermsSurvived), 'Terms survived', DATA.odds.chain ? 'odds: ' + k.oddsTermsSurvived + ', penalty ' + DATA.odds.chain.lambda : DATA.odds.rich ? 'odds: ' + k.oddsTermsSurvived + ', penalty ' + DATA.odds.rich.lambda : DATA.odds.joint ? 'odds: ' + k.oddsTermsSurvived + ', penalty ' + DATA.odds.joint.lambda : 'value terms · odds terms, two-scheme gate'],
     [k.watchlistCovered + '/' + k.watchlistTotal, 'Watchlist covered', 'every house watchlist slug ranked'],
     [k.ledgerCovered + '/' + k.ledgerTotal, 'Ledger accounted', 'ranked + token lane + excluded'],
     [k.worthFarming + ' of ' + k.boardRows, 'Worth farming', 'Farm now ' + k.tierCounts.farmNow + ' · Marginal ' + k.tierCounts.marginal + ' · Skip ' + k.tierCounts.skip],
@@ -108,10 +113,10 @@ DATA.rows.forEach(function (r) { bySlug[r.slug] = r; });
     return '<tr class="brief"><td>' + esc(c.label) + '</td><td>' + c.cv5.toFixed(3) + '</td><td>' + c.loo.toFixed(3) + '</td><td>' + c.half.toFixed(3) + '</td><td><b>' + c.composite.toFixed(3) + '</b></td></tr>';
   }).join('');
   $('contest-panel').innerHTML =
-    '<h3>Value contest — twelve models, held out three ways</h3>' +
+    '<h3>Value contest — thirteen models, held out three ways</h3>' +
     '<table class="ev"><tr><th>Model (median |log error|)</th><th>5f</th><th>LOO</th><th>Half</th><th>Mean</th></tr>' + contestRows + briefRows +
     '<tr class="plac"><td>' + esc(pl.label) + '</td><td>' + pl.cv5.toFixed(3) + '</td><td>' + pl.loo.toFixed(3) + '</td><td>' + pl.half.toFixed(3) + '</td><td><b>' + pl.composite.toFixed(3) + '</b></td></tr></table>' +
-    '<div class="acct-line">Winner: <b>' + esc(DATA.value.winnerLabel) + '</b>. Only brief-complete models are eligible — the brief names TVL, growth and time with no token as the value inputs — and the lowest held-out error among them wins; the unconstrained best is shown above, set aside with its reason. Full twelve in Model evidence.</div>';
+    '<div class="acct-line">Winner: <b>' + esc(DATA.value.winnerLabel) + '</b>. Only brief-complete models are eligible — the brief names TVL, growth and time with no token as the value inputs — and the lowest held-out error among them wins; the unconstrained best is shown above, set aside with its reason. Full thirteen in Model evidence.</div>';
   var peersTop = DATA.tokenLane.filter(function (t) { return t.peer && t.multiple; }).slice().sort(function (a, b) { return b.tvl_usd - a.tvl_usd; }).slice(0, 6);
   var medMult = DATA.peers.length ? DATA.tokenLane.filter(function (t) { return t.peer && t.multiple; }).map(function (t) { return t.multiple; }).sort(function (a, b) { return a - b; })[Math.floor(DATA.value.peers / 2)] : 0;
   $('traded-panel').innerHTML =
@@ -130,7 +135,7 @@ DATA.rows.forEach(function (r) { bySlug[r.slug] = r; });
       '<div class="spot-line"><span class="tier ' + tierClass(r.econ.tier) + '">' + r.econ.tier + '</span> <span class="mut">' + esc(r.farm.profile) + ' plan · ' + r.farm.txCount + ' TX</span></div></div>';
   }).join('');
   $('evidence-line').innerHTML =
-    'Evidence: value winner <b>' + esc(DATA.value.winnerLabel) + '</b> (' + DATA.value.candidates.length + ' candidates, 3 held-out tests, placebo refused) · odds ' + (DATA.odds.rich ? 'peer-position ridge logistic (penalty ' + DATA.odds.rich.lambda + ') Brier <b>' + k.brier.toFixed(4) + '</b> 5-fold / <b>' + k.brierHalf.toFixed(4) + '</b> split-half / <b>' + k.brier10.toFixed(4) + '</b> 10-fold confirmation, AUC ' + k.auc.toFixed(3) : DATA.odds.joint ? 'joint ridge logistic (penalty ' + DATA.odds.joint.lambda + ') Brier <b>' + k.brier.toFixed(4) + '</b> 5-fold / <b>' + k.brierHalf.toFixed(4) + '</b> split-half / <b>' + k.brier10.toFixed(4) + '</b> 10-fold confirmation, AUC ' + k.auc.toFixed(3) : 'Brier <b>' + k.brier.toFixed(4) + '</b> 5-fold / <b>' + k.brierHalf.toFixed(4) + '</b> split-half / <b>' + k.brier10.toFixed(4) + '</b> 10-fold confirmation, AUC ' + k.auc.toFixed(3)) + ' · placebos refused ✓ · full tables in Model evidence';
+    'Evidence: value winner <b>' + esc(DATA.value.winnerLabel) + '</b> (' + DATA.value.candidates.length + ' candidates, 3 held-out tests, placebo refused) · odds ' + (DATA.odds.chain ? 'chain-position ridge logistic (penalty ' + DATA.odds.chain.lambda + ') Brier <b>' + k.brier.toFixed(4) + '</b> 5-fold / <b>' + k.brierHalf.toFixed(4) + '</b> split-half / <b>' + k.brier10.toFixed(4) + '</b> 10-fold confirmation, AUC ' + k.auc.toFixed(3) : DATA.odds.rich ? 'peer-position ridge logistic (penalty ' + DATA.odds.rich.lambda + ') Brier <b>' + k.brier.toFixed(4) + '</b> 5-fold / <b>' + k.brierHalf.toFixed(4) + '</b> split-half / <b>' + k.brier10.toFixed(4) + '</b> 10-fold confirmation, AUC ' + k.auc.toFixed(3) : DATA.odds.joint ? 'joint ridge logistic (penalty ' + DATA.odds.joint.lambda + ') Brier <b>' + k.brier.toFixed(4) + '</b> 5-fold / <b>' + k.brierHalf.toFixed(4) + '</b> split-half / <b>' + k.brier10.toFixed(4) + '</b> 10-fold confirmation, AUC ' + k.auc.toFixed(3) : 'Brier <b>' + k.brier.toFixed(4) + '</b> 5-fold / <b>' + k.brierHalf.toFixed(4) + '</b> split-half / <b>' + k.brier10.toFixed(4) + '</b> 10-fold confirmation, AUC ' + k.auc.toFixed(3)) + ' · placebos refused ✓ · full tables in Model evidence';
   $('selfcheck').innerHTML =
     'Self-check: board = board.json <b>' + k.boardRows + '/' + k.boardRows + '</b> · ranks 1–' + k.boardRows + ' in order <b>' + (k.ranksInOrder ? '✓' : '✗') + '</b> · ledger <b>' + k.ledgerCovered + '/' + k.ledgerTotal + '</b> · watchlist <b>' + k.watchlistCovered + '/' + k.watchlistTotal + '</b> · checksum <b>' + esc(k.checksum) + '</b> · placebos rejected <b>' + (k.placebosRejected ? '✓' : '✗') + '</b> · implied values non-increasing by rank <b>✓</b>';
 })();
@@ -349,7 +354,7 @@ function renderDetail(r) {
   var s = r.signals, e = r.econ, f = r.farm;
   var ec = econFor(r);
   var oddsRows = r.odds_breakdown.map(function (o) {
-    var termLabel = o.term === 'continuous' ? (DATA.odds.rich ? o.band.split(':')[0] + ' (peer-position fit)' : 'size + age + growth + chains (continuous, joint fit)') : o.term;
+    var termLabel = o.term === 'continuous' ? (DATA.odds.chain ? o.band.split(':')[0] + ' (chain-position fit)' : DATA.odds.rich ? o.band.split(':')[0] + ' (peer-position fit)' : 'size + age + growth + chains (continuous, joint fit)') : o.term;
     var bandText = DATA.odds.rich && o.term === 'continuous' ? o.band.split(': ').slice(1).join(': ') : o.band;
     return '<tr><td>' + esc(termLabel) + '</td><td>' + esc(bandText) + '</td><td>' + o.live + '/' + o.total + ' live</td><td>' + (o.offset >= 0 ? '+' : '') + o.offset.toFixed(2) + '</td><td>' + pct1(o.oddsAfter) + '</td></tr>';
   }).join('');
@@ -370,8 +375,9 @@ function renderDetail(r) {
     sigBar('chain breadth', s.chains_mult, 'kept term — removing it raises held-out error') +
     sigBar('category offset (shrunk)', s.cat_mult, 'winner candidate: category offsets shrunk by n/(n+8)') +
     (s.quad_mult !== 1 ? sigBar('size curve', s.quad_mult, '') : '') +
-    sigBar('age (full fit)', s.age_mult_full, 'fitted and tested — dropped from value (held-out error rises); age enters the odds below (peer position + curvature)') +
-    sigBar('7-day growth (full fit)', s.growth_mult_full, 'fitted and tested — dropped from value (no held-out gain); growth enters the odds below (percentile + magnitude)') +
+    (s.peer_mults || []).map(function (pm) { return sigBar(pm.label, pm.mult, 'category-relative peer position, priced by the winning candidate'); }).join('') +
+    sigBar('age', s.age_mult, 'brief input — time run with no token, priced by the winning candidate') +
+    sigBar('7-day growth', s.growth_mult, 'brief input — priced by the winning candidate') +
     '<h3 style="margin-top:10px">Launch odds ' + pct1(r.odds) + ' — step by step</h3>' +
     '<table class="ev"><tr><th>Term</th><th>This protocol\'s band</th><th>Band record</th><th>Log-odds step</th><th>Odds after</th></tr>' + oddsRows + '</table>' +
     '<div class="small">Base rate ' + pct1(DATA.odds.global) + ' over ' + DATA.odds.pool + ' protocols. Expected value = odds × implied = <b>' + moneyFull(r.expected_value_usd) + '</b>.</div></div>' +
@@ -430,7 +436,9 @@ function renderDetail(r) {
   }).join('');
   var plAll = DATA.value.placebo;
   candAll += '<tr class="plac"><td>' + esc(plAll.label) + '</td><td>' + plAll.cv5.toFixed(3) + '</td><td>' + plAll.loo.toFixed(3) + '</td><td>' + plAll.half.toFixed(3) + '</td><td><b>' + plAll.composite.toFixed(3) + '</b></td><td class="vd-rej">' + esc(plAll.verdict) + '</td></tr>';
-  var jointLine = DATA.odds.rich
+  var jointLine = DATA.odds.chain
+    ? '<p class="small">Odds model in use: <b>chain-position ridge logistic</b> — 26 features (the 23 peer-position features: size, age and growth with curvature; TVL percentile in the pool and in its category; category size; age and growth percentiles; unreported-record flags; chains; pairwise interactions — plus each chain\'s shrunk token record, mean, best and weakest across the protocol\'s chains) plus a dummy per category (' + DATA.odds.chain.categories + '), penalty ' + DATA.odds.chain.lambda + ', fit at once by Newton steps. It replaced the peer-position fit only by beating it on both held-out schemes; the name-length placebo chain fit was refused by the same gate. Where a protocol stands among its peers, whether its record reports its age and growth at all, and whether its chains\' cohorts have already tokenized carry launch signal the band offsets cannot price.</p>'
+    : DATA.odds.rich
     ? '<p class="small">Odds model in use: <b>peer-position ridge logistic</b> — 23 features (size, age and growth with curvature; TVL percentile in the pool and in its category; category size; age and growth percentiles; unreported-record flags; chains; pairwise interactions) plus a dummy per category (' + DATA.odds.rich.categories + '), penalty ' + DATA.odds.rich.lambda + ', fit at once by Newton steps. It replaced the joint band fit only by beating it on both held-out schemes; the name-length placebo peer fit was refused by the same gate. Where a protocol stands among its peers — and whether its record reports its age and growth at all — carries launch signal the band offsets cannot price.</p>'
     : DATA.odds.joint
       ? '<p class="small">Odds model in use: <b>joint ridge logistic</b> over ' + DATA.odds.terms.length + ' band groups plus continuous terms, penalty ' + DATA.odds.joint.lambda + '. Continuous coefficients: ' + DATA.odds.contLabels.map(function (l, j) { return esc(l) + ' ' + (DATA.odds.joint.cont[j] >= 0 ? '+' : '') + DATA.odds.joint.cont[j].toFixed(3); }).join(' · ') + '. It replaced the additive band offsets only by beating them on both held-out schemes; the name-length placebo joint fit was refused by the same gate.</p>'
@@ -438,14 +446,14 @@ function renderDetail(r) {
   $('model-body').innerHTML =
     '<h2 class="sec">Model evidence in full</h2>' +
     '<p class="small">Value model in use: <b>' + esc(DATA.value.winnerLabel) + '</b>, coefficients [' + DATA.value.beta.join(', ') + '] for [intercept, ln TVL, ' + DATA.value.terms.join(', ') + '], fitted on ' + DATA.value.peers + ' live-token peers. Every number below was computed by main.ts from the sealed snapshot; rerunning it reproduces this page byte for byte.</p>' +
-    '<h3>Value contest — all twelve models (median |log error|, three held-out tests)</h3>' +
+    '<h3>Value contest — all thirteen models (median |log error|, three held-out tests)</h3>' +
     '<table class="ev"><tr><th>Model</th><th>5-fold</th><th>LOO</th><th>Split-half</th><th>Mean</th><th>Verdict</th></tr>' + candAll + '</table>' +
-    '<p class="small">The two brief-curve models carry every input the brief names — TVL with a size curve, 7-day growth, and time run with no token — and are the only eligible winners; the lowest held-out error among them is used. The unconstrained best is in the table above, set aside with its reason: it prices better held out but drops two inputs the brief requires the value to follow.</p>' +
+    '<p class="small">The three brief-complete models carry every input the brief names — TVL with a size curve, 7-day growth, and time run with no token — and are the only eligible winners; the third adds category-relative peer position (TVL, growth and age percentiles within the protocol\'s own category, and ln TVL against its category median; reference distributions read the whole snapshot\'s covariates only, never a market cap). The lowest held-out error among them is used. The unconstrained best is in the table above, set aside with its reason: it prices better held out but drops two inputs the brief requires the value to follow.</p>' +
     '<h3 style="margin-top:14px">All eight term subsets (median |log error|, three held-out tests)</h3>' +
     '<table class="ev"><tr><th>Subset</th><th>5-fold</th><th>LOO</th><th>Split-half</th><th>Mean</th><th></th></tr>' + subs + '</table>' +
     '<h3 style="margin-top:14px">Term verdicts</h3>' +
     '<table class="ev"><tr><th>Term</th><th>Coef. alone</th><th>Err without</th><th>Err with alone</th><th>Err toggled</th><th>Verdict</th></tr>' + terms + '</table>' +
-    '<h3 style="margin-top:14px">Odds selection — forward steps, then the joint-fit and peer-position contests (kept only if Brier falls on both schemes)</h3>' +
+    '<h3 style="margin-top:14px">Odds selection — forward steps, then the joint-fit, peer-position and chain-position contests (kept only if Brier falls on both schemes)</h3>' +
     '<table class="ev"><tr><th>Term set / model tried</th><th>Brier 5-fold</th><th>Brier split-half</th><th>AUC 5-fold</th><th>AUC split-half</th><th>Note</th></tr>' + steps + '</table>' +
     jointLine +
     '<p class="small">Additive band offsets are partially pooled by n/(n+' + DATA.odds.shrink + '); the joint fit prices correlated bands once instead of double-counting them. Confirmation on a scheme selection never read: 10-fold Brier ' + DATA.odds.brier10.toFixed(4) + ', AUC ' + DATA.odds.auc10.toFixed(3) + ' for the final model.</p>' +

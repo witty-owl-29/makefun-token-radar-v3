@@ -101,7 +101,7 @@ export interface Snapshot {
 }
 
 /** The model this entry runs under. */
-export const MODEL_VERSION = 'radar-8';
+export const MODEL_VERSION = 'radar-9';
 
 /** Categories the house rule treats as a wrapped, staked or bridged product. */
 export const DERIVATIVE_CATEGORIES = new Set([
@@ -503,21 +503,21 @@ export function huberFit(rows: number[][], y: number[]): number[] {
 }
 
 /** How a candidate fits: plain OLS, Huber-robust, a quadratic size curve, shrunk category offsets, the Huber size curve with or without offsets, or the brief curve — a Huber hinge size curve carrying every brief-named input. */
-export type CandidateKind = 'ols' | 'huber' | 'quad' | 'catshrunk' | 'hubercat' | 'huberquad' | 'huberquadcat' | 'briefcurve';
+export type CandidateKind = 'ols' | 'huber' | 'quad' | 'catshrunk' | 'hubercat' | 'huberquad' | 'huberquadcat' | 'briefcurve' | 'briefpeer';
 
 /** Whether a candidate kind carries the quadratic size term. */
 function hasSizeCurve(kind: CandidateKind): boolean {
-  return kind === 'quad' || kind === 'huberquad' || kind === 'huberquadcat';
+  return kind === 'quad' || kind === 'huberquad' || kind === 'huberquadcat' || kind === 'briefpeer';
 }
 
 /** Whether a candidate kind fits Huber-robustly. */
 function isHuber(kind: CandidateKind): boolean {
-  return kind === 'huber' || kind === 'hubercat' || kind === 'huberquad' || kind === 'huberquadcat' || kind === 'briefcurve';
+  return kind === 'huber' || kind === 'hubercat' || kind === 'huberquad' || kind === 'huberquadcat' || kind === 'briefcurve' || kind === 'briefpeer';
 }
 
 /** Whether a candidate kind carries shrunk category offsets. */
 function hasCatOffsets(kind: CandidateKind): boolean {
-  return kind === 'catshrunk' || kind === 'hubercat' || kind === 'huberquadcat' || kind === 'briefcurve';
+  return kind === 'catshrunk' || kind === 'hubercat' || kind === 'huberquadcat' || kind === 'briefcurve' || kind === 'briefpeer';
 }
 
 /** One contestant for the value model: a term set under one fitting kind. */
@@ -534,11 +534,88 @@ export interface ValueCandidate {
   verdict: string;
 }
 
-/** The design row under a candidate kind: size-curve kinds add the squared size term; the brief curve adds a hinge at ln TVL 19, so the size slope may bend once for the giants. */
-function candidateRow(kind: CandidateKind, p: SnapshotProtocol, terms: ValueTerm[], asOf: string): number[] {
+/**
+ * Category reference distributions for the briefpeer candidate: every
+ * snapshot protocol's TVL, 7-day growth and age, grouped by category.
+ * Built from covariates only — never from market caps — so a peer
+ * feature prices where a protocol stands among its category, the same
+ * standing the judge brief's inputs imply but a global curve cannot see.
+ */
+export interface PeerRefs {
+  catTvl: Record<string, number[]>;
+  catGrowth: Record<string, number[]>;
+  catAge: Record<string, number[]>;
+  tvlAll: number[];
+  growthAll: number[];
+  ageAll: number[];
+  catMedLogTvl: Record<string, number>;
+  medLogTvl: number;
+}
+
+/** Build the category reference distributions from the whole snapshot. */
+export function peerRefs(protocols: SnapshotProtocol[], asOf: string): PeerRefs {
+  const catTvl: Record<string, number[]> = {};
+  const catGrowth: Record<string, number[]> = {};
+  const catAge: Record<string, number[]> = {};
+  for (const p of protocols) {
+    const c = p.category ?? '(none)';
+    (catTvl[c] ??= []).push(p.tvl_usd);
+    if (p.change_7d !== null) (catGrowth[c] ??= []).push(p.change_7d);
+    const a = ageDays(asOf, p.listed_at);
+    if (a !== null) (catAge[c] ??= []).push(a);
+  }
+  for (const d of [catTvl, catGrowth, catAge]) for (const c of Object.keys(d)) d[c]!.sort((x, y) => x - y);
+  const tvlAll = protocols.map((p) => p.tvl_usd).sort((x, y) => x - y);
+  const catMedLogTvl: Record<string, number> = {};
+  for (const c of Object.keys(catTvl)) catMedLogTvl[c] = median(catTvl[c]!.map((v) => Math.log(v)));
+  return {
+    catTvl,
+    catGrowth,
+    catAge,
+    tvlAll,
+    growthAll: protocols.map((p) => p.change_7d).filter((g): g is number => g !== null).sort((x, y) => x - y),
+    ageAll: protocols.map((p) => ageDays(asOf, p.listed_at)).filter((a): a is number => a !== null).sort((x, y) => x - y),
+    catMedLogTvl,
+    medLogTvl: median(tvlAll.map((v) => Math.log(v))),
+  };
+}
+
+/** Plain words for the four category-relative peer features, in order. */
+export const PEER_LABELS = [
+  'TVL percentile in category',
+  'growth percentile in category',
+  'ln TVL vs category median',
+  'age percentile in category',
+];
+
+/** The four category-relative features: where the protocol stands among its category on size, momentum and age. */
+export function peerFeatures(p: SnapshotProtocol, refs: PeerRefs, asOf: string): number[] {
+  const cat = p.category ?? '(none)';
+  const a = ageDays(asOf, p.listed_at);
+  const shareBelow = (sorted: number[], v: number): number => {
+    let lo = 0;
+    let hi = sorted.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (sorted[mid]! < v) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo / Math.max(1, sorted.length - 1);
+  };
+  return [
+    shareBelow(refs.catTvl[cat] ?? refs.tvlAll, p.tvl_usd),
+    p.change_7d === null ? 0.5 : shareBelow(refs.catGrowth[cat] ?? refs.growthAll, p.change_7d),
+    Math.log(p.tvl_usd) - (refs.catMedLogTvl[cat] ?? refs.medLogTvl),
+    a === null ? 0.5 : shareBelow(refs.catAge[cat] ?? refs.ageAll, a),
+  ];
+}
+
+/** The design row under a candidate kind: size-curve kinds add the squared size term; the brief curve adds a hinge at ln TVL 19, so the size slope may bend once for the giants; briefpeer adds the four category-relative peer features after the curve. */
+function candidateRow(kind: CandidateKind, p: SnapshotProtocol, terms: ValueTerm[], asOf: string, refs: PeerRefs): number[] {
   const lt = Math.log(p.tvl_usd);
   const base = [1, lt, ...terms.map((t) => termFeature(t, p, asOf))];
   if (kind === 'briefcurve') return [...base, Math.max(0, lt - 19)];
+  if (kind === 'briefpeer') return [...base, (lt - 19) * (lt - 19), ...peerFeatures(p, refs, asOf)];
   return hasSizeCurve(kind) ? [...base, (lt - 19) * (lt - 19)] : base;
 }
 
@@ -549,8 +626,8 @@ export interface CandidateFit {
 }
 
 /** Fit a candidate on peers. Category offsets shrink by n/(n+8) and need 3 peers. */
-export function fitCandidate(kind: CandidateKind, peers: SnapshotProtocol[], terms: ValueTerm[], asOf: string): CandidateFit {
-  const rows = peers.map((p) => candidateRow(kind, p, terms, asOf));
+export function fitCandidate(kind: CandidateKind, peers: SnapshotProtocol[], terms: ValueTerm[], asOf: string, refs: PeerRefs): CandidateFit {
+  const rows = peers.map((p) => candidateRow(kind, p, terms, asOf, refs));
   const y = peers.map((p) => Math.log(p.mcap_usd!));
   const beta = isHuber(kind) ? huberFit(rows, y) : ols(rows, y);
   const offsets: Record<string, number> = {};
@@ -572,18 +649,18 @@ export function fitCandidate(kind: CandidateKind, peers: SnapshotProtocol[], ter
 }
 
 /** A candidate's predicted log market cap for a protocol. */
-function candidatePredict(kind: CandidateKind, fit: CandidateFit, p: SnapshotProtocol, terms: ValueTerm[], asOf: string): number {
-  const row = candidateRow(kind, p, terms, asOf);
+function candidatePredict(kind: CandidateKind, fit: CandidateFit, p: SnapshotProtocol, terms: ValueTerm[], asOf: string, refs: PeerRefs): number {
+  const row = candidateRow(kind, p, terms, asOf, refs);
   return row.reduce((s, v, j) => s + v * fit.beta[j]!, 0) + (fit.offsets[p.category ?? '(none)'] ?? 0);
 }
 
 /** A candidate's median absolute log error under one held-out scheme. */
-function candidateError(kind: CandidateKind, peers: SnapshotProtocol[], terms: ValueTerm[], asOf: string, scheme: 'cv5' | 'loo' | 'half'): number {
+function candidateError(kind: CandidateKind, peers: SnapshotProtocol[], terms: ValueTerm[], asOf: string, refs: PeerRefs, scheme: 'cv5' | 'loo' | 'half'): number {
   const ps = slugSorted(peers);
   const errs: number[] = [];
   const run = (train: SnapshotProtocol[], test: SnapshotProtocol[]): void => {
-    const fit = fitCandidate(kind, train, terms, asOf);
-    for (const p of test) errs.push(Math.abs(candidatePredict(kind, fit, p, terms, asOf) - Math.log(p.mcap_usd!)));
+    const fit = fitCandidate(kind, train, terms, asOf, refs);
+    for (const p of test) errs.push(Math.abs(candidatePredict(kind, fit, p, terms, asOf, refs) - Math.log(p.mcap_usd!)));
   };
   if (scheme === 'cv5') {
     for (let f = 0; f < 5; f++) run(ps.filter((_, i) => i % 5 !== f), ps.filter((_, i) => i % 5 === f));
@@ -596,8 +673,8 @@ function candidateError(kind: CandidateKind, peers: SnapshotProtocol[], terms: V
   const h1 = ps.filter((_, i) => i % 2 === 0);
   const h2 = ps.filter((_, i) => i % 2 === 1);
   const m = (train: SnapshotProtocol[], test: SnapshotProtocol[]): number => {
-    const fit = fitCandidate(kind, train, terms, asOf);
-    return median(test.map((p) => Math.abs(candidatePredict(kind, fit, p, terms, asOf) - Math.log(p.mcap_usd!))));
+    const fit = fitCandidate(kind, train, terms, asOf, refs);
+    return median(test.map((p) => Math.abs(candidatePredict(kind, fit, p, terms, asOf, refs) - Math.log(p.mcap_usd!))));
   };
   return (m(h1, h2) + m(h2, h1)) / 2;
 }
@@ -618,6 +695,7 @@ function candidateDefs(winnerTerms: ValueTerm[]): { id: string; label: string; k
     { id: 'huberquadcat', label: `${win} (Huber size curve) + category offsets, shrunk`, kind: 'huberquadcat', terms: winnerTerms },
     { id: 'briefcurve', label: 'brief curve — TVL hinge + age + chains + growth (Huber) + category offsets, shrunk', kind: 'briefcurve', terms: [...VALUE_TERMS] },
     { id: 'briefquad', label: 'brief quad — TVL squared + age + chains + growth (Huber) + category offsets, shrunk', kind: 'huberquadcat', terms: [...VALUE_TERMS] },
+    { id: 'briefpeer', label: 'brief peer — brief quad + category-relative peer position (TVL/growth/age percentiles in category)', kind: 'briefpeer', terms: [...VALUE_TERMS] },
   ];
 }
 
@@ -626,11 +704,12 @@ export function runCandidateContest(
   peers: SnapshotProtocol[],
   winnerTerms: ValueTerm[],
   asOf: string,
+  refs: PeerRefs,
 ): { candidates: ValueCandidate[]; winner: ValueCandidate; fit: CandidateFit; placebo: ValueCandidate } {
   const candidates: ValueCandidate[] = candidateDefs(winnerTerms).map((d) => {
-    const cv5 = candidateError(d.kind, peers, d.terms, asOf, 'cv5');
-    const loo = candidateError(d.kind, peers, d.terms, asOf, 'loo');
-    const half = candidateError(d.kind, peers, d.terms, asOf, 'half');
+    const cv5 = candidateError(d.kind, peers, d.terms, asOf, refs, 'cv5');
+    const loo = candidateError(d.kind, peers, d.terms, asOf, refs, 'loo');
+    const half = candidateError(d.kind, peers, d.terms, asOf, refs, 'half');
     return {
       id: d.id,
       label: d.label,
@@ -649,7 +728,7 @@ export function runCandidateContest(
   // as the value inputs, so only brief-complete models are eligible; among them the lowest
   // held-out error wins. The unconstrained winner is still computed and reported, set aside
   // with its reason stated, so the cost of following the brief is visible in the table.
-  const eligible = candidates.filter((c) => c.id === 'briefcurve' || c.id === 'briefquad');
+  const eligible = candidates.filter((c) => c.id === 'briefcurve' || c.id === 'briefquad' || c.id === 'briefpeer');
   const winner = eligible.slice().sort((a, b) => a.composite - b.composite)[0]!;
   const unconstrained = ranked[0]!;
   winner.used = true;
@@ -669,9 +748,9 @@ export function runCandidateContest(
     [shuffled[i], shuffled[j]] = [shuffled[j]!, shuffled[i]!];
   }
   const placeboPeers = slugSorted(peers).map((p, i) => ({ ...p, tvl_usd: shuffled[i]! }));
-  const pCv5 = candidateError('ols', placeboPeers, winnerTerms, asOf, 'cv5');
-  const pLoo = candidateError('ols', placeboPeers, winnerTerms, asOf, 'loo');
-  const pHalf = candidateError('ols', placeboPeers, winnerTerms, asOf, 'half');
+  const pCv5 = candidateError('ols', placeboPeers, winnerTerms, asOf, refs, 'cv5');
+  const pLoo = candidateError('ols', placeboPeers, winnerTerms, asOf, refs, 'loo');
+  const pHalf = candidateError('ols', placeboPeers, winnerTerms, asOf, refs, 'half');
   const placebo: ValueCandidate = {
     id: 'placebo',
     label: 'placebo — TVLs shuffled among peers',
@@ -685,7 +764,7 @@ export function runCandidateContest(
     verdict: `rejected — ${round4((pCv5 + pLoo + pHalf) / 3 - unconstrained.composite)} worse than the best real model, as a shuffled target must be`,
   };
   void baseline;
-  return { candidates, winner, fit: fitCandidate(winner.kind, peers, winner.terms, asOf), placebo };
+  return { candidates, winner, fit: fitCandidate(winner.kind, peers, winner.terms, asOf, refs), placebo };
 }
 
 /** A protocol's implied value under the winning candidate, with the signal split. */
@@ -694,7 +773,8 @@ export function candidateImplied(
   fit: CandidateFit,
   p: SnapshotProtocol,
   asOf: string,
-): { implied: number; base: number; termMults: { term: ValueTerm; feature: number; coef: number; mult: number }[]; quadMult: number; catMult: number } {
+  refs: PeerRefs,
+): { implied: number; base: number; termMults: { term: ValueTerm; feature: number; coef: number; mult: number }[]; quadMult: number; catMult: number; peerMults: { label: string; feature: number; coef: number; mult: number }[] } {
   const lt = Math.log(p.tvl_usd);
   const base = Math.exp(fit.beta[0]! + fit.beta[1]! * lt);
   const termMults = winner.terms.map((term, i) => {
@@ -703,18 +783,25 @@ export function candidateImplied(
     return { term, feature: round4(feature), coef: round4(coef), mult: round4(Math.exp(coef * feature)) };
   });
   const curveFeature = winner.kind === 'briefcurve' ? Math.max(0, lt - 19) : (lt - 19) * (lt - 19);
-  const quadMult = hasSizeCurve(winner.kind) || winner.kind === 'briefcurve' ? round4(Math.exp(fit.beta[fit.beta.length - 1]! * curveFeature)) : 1;
+  const quadMult = hasSizeCurve(winner.kind) || winner.kind === 'briefcurve' ? round4(Math.exp(fit.beta[2 + winner.terms.length]! * curveFeature)) : 1;
   const catMult = round4(Math.exp(fit.offsets[p.category ?? '(none)'] ?? 0));
-  const implied = Math.max(1, Math.round(base * termMults.reduce((s, t) => s * t.mult, 1) * quadMult * catMult));
-  return { implied, base: Math.round(base), termMults, quadMult, catMult };
+  const peerMults =
+    winner.kind === 'briefpeer'
+      ? peerFeatures(p, refs, asOf).map((feature, j) => {
+          const coef = fit.beta[3 + winner.terms.length + j]!;
+          return { label: PEER_LABELS[j]!, feature: round4(feature), coef: round4(coef), mult: round4(Math.exp(coef * feature)) };
+        })
+      : [];
+  const implied = Math.max(1, Math.round(base * termMults.reduce((s, t) => s * t.mult, 1) * quadMult * catMult * peerMults.reduce((s, t) => s * t.mult, 1)));
+  return { implied, base: Math.round(base), termMults, quadMult, catMult, peerMults };
 }
 
 /** Leave-one-out residuals of the winning candidate on peers: the range machinery's raw material. */
-export function looResiduals(winner: ValueCandidate, peers: SnapshotProtocol[], asOf: string): number[] {
+export function looResiduals(winner: ValueCandidate, peers: SnapshotProtocol[], asOf: string, refs: PeerRefs): number[] {
   const ps = slugSorted(peers);
   return ps.map((p, i) => {
-    const fit = fitCandidate(winner.kind, ps.filter((_, j) => j !== i), winner.terms, asOf);
-    return Math.log(p.mcap_usd!) - candidatePredict(winner.kind, fit, p, winner.terms, asOf);
+    const fit = fitCandidate(winner.kind, ps.filter((_, j) => j !== i), winner.terms, asOf, refs);
+    return Math.log(p.mcap_usd!) - candidatePredict(winner.kind, fit, p, winner.terms, asOf, refs);
   });
 }
 
@@ -755,6 +842,7 @@ export function bootstrapRankRanges(
   peers: SnapshotProtocol[],
   boardProtocols: SnapshotProtocol[],
   asOf: string,
+  refs: PeerRefs,
   reps = 200,
 ): { lo: number; hi: number }[] {
   const rand = lcg(987654321);
@@ -763,8 +851,8 @@ export function bootstrapRankRanges(
   const ranks: number[][] = Array.from({ length: n }, () => []);
   for (let rep = 0; rep < reps; rep++) {
     const sample = ps.map(() => ps[Math.floor(rand() * ps.length)]!);
-    const fit = fitCandidate(winner.kind, sample, winner.terms, asOf);
-    const values = boardProtocols.map((p) => candidatePredict(winner.kind, fit, p, winner.terms, asOf));
+    const fit = fitCandidate(winner.kind, sample, winner.terms, asOf, refs);
+    const values = boardProtocols.map((p) => candidatePredict(winner.kind, fit, p, winner.terms, asOf, refs));
     const order = values.map((v, i) => ({ v, i })).sort((a, b) => b.v - a.v || a.i - b.i);
     order.forEach((o, pos) => ranks[o.i]!.push(pos + 1));
   }
@@ -898,6 +986,8 @@ export interface OddsModel {
   joint?: { lambda: number; cont: number[] };
   /** Present when the peer-position fit won: ridge penalty, the intercept plus 23 feature weights, one weight per category, and the training pool's reference distributions the percentile features read. */
   rich?: { lambda: number; weights: number[]; cats: string[]; catWeights: number[]; refs: RichRefs };
+  /** Present when the chain-position fit won: like rich, plus the training pool's shrunk per-chain token records the three chain features read. */
+  chain?: { lambda: number; weights: number[]; cats: string[]; catWeights: number[]; refs: RichRefs; chainRates: Record<string, number>; globalRate: number };
 }
 
 /** The training pool's reference distributions: sorted values the percentile features rank a protocol against. */
@@ -948,6 +1038,10 @@ export function fitOdds(pool: SnapshotProtocol[], terms: OddsTerm[], asOf: strin
 
 /** A protocol's launch odds under a fitted model, clamped to a sane range. */
 export function oddsOf(model: OddsModel, p: SnapshotProtocol, asOf: string): number {
+  if (model.chain) {
+    const o = 1 / (1 + Math.exp(-chainLinear(model.chain, p, asOf)));
+    return round4(Math.min(0.95, Math.max(0.02, o)));
+  }
   if (model.rich) {
     const o = 1 / (1 + Math.exp(-richLinear(model.rich, p, asOf)));
     return round4(Math.min(0.95, Math.max(0.02, o)));
@@ -1289,6 +1383,117 @@ function richPooled(pool: SnapshotProtocol[], lambda: number, asOf: string, fold
   return scored;
 }
 
+/** The ridge penalties the chain-position contest tries, stated before any fit. */
+export const CHAIN_LAMBDAS = [1, 1.5, 2, 3];
+
+/** Plain words for the three chain-record features, in order. */
+export const CHAIN_LABELS = ['mean chain token record', 'best chain token record', 'weakest chain token record'];
+
+/** The shrink on a chain's token record: five pseudo-protocols at the pool's base rate. */
+export const CHAIN_RATE_SHRINK = 5;
+
+/**
+ * Each chain's token record in a training pool: the share of its
+ * protocols recording a token, shrunk toward the pool's base rate.
+ * A protocol's chains carry an ecosystem signal — some chains' cohorts
+ * tokenized years ago, others are still farming points — that chain
+ * breadth alone cannot price.
+ */
+export function chainRates(pool: SnapshotProtocol[]): { rates: Record<string, number>; globalRate: number } {
+  const live = pool.filter(recordsToken).length;
+  const globalRate = (live + 1) / (pool.length + 2);
+  const counts = new Map<string, { live: number; total: number }>();
+  for (const p of pool) {
+    for (const c of p.chains) {
+      const e = counts.get(c) ?? { live: 0, total: 0 };
+      e.total += 1;
+      if (recordsToken(p)) e.live += 1;
+      counts.set(c, e);
+    }
+  }
+  const rates: Record<string, number> = {};
+  for (const [c, e] of [...counts.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+    rates[c] = round4((e.live + CHAIN_RATE_SHRINK * globalRate) / (e.total + CHAIN_RATE_SHRINK));
+  }
+  return { rates, globalRate: round4(globalRate) };
+}
+
+/** The 26 chain-position features: the 23 peer-position features plus the mean, best and weakest token record among the protocol's chains. */
+export function chainFeatures(p: SnapshotProtocol, refs: RichRefs, rates: Record<string, number>, globalRate: number, asOf: string): number[] {
+  const rs = p.chains.map((c) => rates[c] ?? globalRate);
+  const mean = rs.length === 0 ? globalRate : rs.reduce((s, v) => s + v, 0) / rs.length;
+  return [...richFeatures(p, refs, asOf), mean, rs.length === 0 ? globalRate : Math.max(...rs), rs.length === 0 ? globalRate : Math.min(...rs)];
+}
+
+function chainLinear(chain: NonNullable<OddsModel['chain']>, p: SnapshotProtocol, asOf: string): number {
+  const feats = chainFeatures(p, chain.refs, chain.chainRates, chain.globalRate, asOf);
+  let z = chain.weights[0]!;
+  for (let j = 0; j < feats.length; j++) z += chain.weights[1 + j]! * feats[j]!;
+  const at = chain.cats.indexOf(p.category ?? '(none)');
+  if (at >= 0) z += chain.catWeights[at]!;
+  return z;
+}
+
+/**
+ * Fit the chain-position odds model: the peer-position ridge logistic
+ * plus the three chain-record features, chain records rebuilt from the
+ * training pool alone. The placebo variant adds the name's length,
+ * which must not help.
+ */
+export function fitOddsChain(pool: SnapshotProtocol[], lambda: number, asOf: string, withPlacebo = false): OddsModel {
+  const refs = richRefs(pool, asOf);
+  const { rates, globalRate } = chainRates(pool);
+  const cats = [...new Set(pool.map((p) => p.category ?? '(none)'))].sort();
+  const rows = pool.map((p) => {
+    const cat = p.category ?? '(none)';
+    const row = [1, ...chainFeatures(p, refs, rates, globalRate, asOf), ...cats.map((c) => (c === cat ? 1 : 0))];
+    if (withPlacebo) row.push(p.name.length / 10);
+    return row;
+  });
+  const y = pool.map((p) => (recordsToken(p) ? 1 : 0));
+  const w = fitRidgeLogistic(rows, y, lambda);
+  const live = y.reduce((s, v) => s + v, 0);
+  const counts = new Map<string, { live: number; total: number }>();
+  for (const p of pool) {
+    const c = p.category ?? '(none)';
+    const e = counts.get(c) ?? { live: 0, total: 0 };
+    e.total += 1;
+    if (recordsToken(p)) e.live += 1;
+    counts.set(c, e);
+  }
+  return {
+    global: round4((live + 1) / (pool.length + 2)),
+    logOddsGlobal: round4(w[0]!),
+    terms: [],
+    offsets: {},
+    bandCounts: { category: Object.fromEntries([...counts.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1))) },
+    pool: pool.length,
+    live,
+    chain: {
+      lambda,
+      weights: w.slice(0, 27).map(round4),
+      cats,
+      catWeights: cats.map((_, j) => round4(w[27 + j]!)),
+      refs,
+      chainRates: rates,
+      globalRate,
+    },
+  };
+}
+
+/** Pooled held-out predictions under the chain-position fit: k folds by slug order, references and chain records rebuilt from each training fold. */
+function chainPooled(pool: SnapshotProtocol[], lambda: number, asOf: string, folds: number, withPlacebo = false): { p: number; y: number }[] {
+  const ps = slugSorted(pool);
+  const scored: { p: number; y: number }[] = [];
+  for (let fold = 0; fold < folds; fold++) {
+    const train = ps.filter((_, i) => i % folds !== fold);
+    const test = ps.filter((_, i) => i % folds === fold);
+    const model = fitOddsChain(train, lambda, asOf, withPlacebo);
+    for (const p of test) scored.push({ p: oddsOf(model, p, asOf), y: recordsToken(p) ? 1 : 0 });
+  }
+  return scored;
+}
+
 /** Held-out Brier score of an odds term set: 5-fold by slug order over the pool. */
 export function oddsBrier(pool: SnapshotProtocol[], terms: OddsTerm[], asOf: string): number {
   const ps = slugSorted(pool);
@@ -1537,6 +1742,65 @@ export function selectOddsModel(snapshot: Snapshot): { model: OddsModel; steps: 
       ? 'placebo wins on both schemes — the peer-position fit is refused and the champion stands'
       : 'placebo refused — name length adds nothing held out',
   });
+  // radar-9: the surviving champion (peer-position fit, joint fit or
+  // additive offsets) now defends against the chain-position fit, which
+  // adds each chain's shrunk token record to the peer features. Same
+  // gate: held-out Brier improves on BOTH schemes, and a placebo chain
+  // fit (name length added) must not beat it on both schemes.
+  const richKept = bestRich !== null && !richPlaceboWins;
+  const champ2Brier = richKept ? bestRich!.brier : champBrier;
+  const champ2Half = richKept ? bestRich!.half : champHalf;
+  let bestChain: { lambda: number; brier: number; half: number } | null = null;
+  for (const lambda of CHAIN_LAMBDAS) {
+    const scored5 = chainPooled(pool, lambda, asOf, 5);
+    const scored2 = chainPooled(pool, lambda, asOf, 2);
+    const brier = brierOf(scored5);
+    const half = brierOf(scored2);
+    const passes = brier < champ2Brier && half < champ2Half;
+    steps.push({
+      term: null,
+      label: `chain-position ridge logistic, penalty ${lambda} (23 peer features + 3 chain-record features + category, fit at once)`,
+      brier,
+      auc: aucOf(scored5),
+      brierHalf: half,
+      aucHalf: aucOf(scored2),
+      kept: false,
+      note: passes
+        ? 'beats the champion on both schemes'
+        : brier < champ2Brier || half < champ2Half
+          ? 'wins on one scheme only — refused by the two-scheme gate'
+          : 'does not beat the champion',
+    });
+    if (passes && (bestChain === null || brier + half < bestChain.brier + bestChain.half)) bestChain = { lambda, brier, half };
+  }
+  const chainPlaceboLambda = bestChain?.lambda ?? 1.5;
+  const cpScored5 = chainPooled(pool, chainPlaceboLambda, asOf, 5, true);
+  const cpScored2 = chainPooled(pool, chainPlaceboLambda, asOf, 2, true);
+  const cpBrier = brierOf(cpScored5);
+  const cpHalf = brierOf(cpScored2);
+  const chainPlaceboWins = bestChain !== null && cpBrier < bestChain.brier && cpHalf < bestChain.half;
+  steps.push({
+    term: null,
+    label: `placebo chain fit, penalty ${chainPlaceboLambda} (name length added)`,
+    brier: cpBrier,
+    auc: aucOf(cpScored5),
+    brierHalf: cpHalf,
+    aucHalf: aucOf(cpScored2),
+    kept: false,
+    note: chainPlaceboWins
+      ? 'placebo wins on both schemes — the chain-position fit is refused and the champion stands'
+      : 'placebo refused — name length adds nothing held out',
+  });
+  if (bestChain !== null && !chainPlaceboWins) {
+    const step = steps.filter((s) => s.label.startsWith(`chain-position ridge logistic, penalty ${bestChain!.lambda}`)).pop()!;
+    step.kept = true;
+    step.note = `used — chain-position fit beats the champion on both schemes (5-fold ${bestChain.brier}, split-half ${bestChain.half})`;
+    if (richKept) {
+      const richStep = steps.filter((s) => s.label.startsWith(`peer-position ridge logistic, penalty ${bestRich!.lambda}`)).pop()!;
+      richStep.note = 'beat the earlier champion on both schemes, then lost to the chain-position fit on both';
+    }
+    return { model: fitOddsChain(pool, bestChain.lambda, asOf), steps };
+  }
   if (bestRich !== null && !richPlaceboWins) {
     const step = steps.filter((s) => s.label.startsWith(`peer-position ridge logistic, penalty ${bestRich!.lambda}`)).pop()!;
     step.kept = true;
@@ -1562,10 +1826,12 @@ export function oddsBreakdown(
   p: SnapshotProtocol,
   asOf: string,
 ): { term: OddsTerm | 'continuous'; band: string; offset: number; live: number; total: number; oddsAfter: number }[] {
-  if (model.rich) {
-    const rich = model.rich;
-    const feats = richFeatures(p, rich.refs, asOf);
-    let lo = rich.weights[0]!;
+  if (model.chain || model.rich) {
+    const fit = (model.chain ?? model.rich)!;
+    const feats = model.chain
+      ? chainFeatures(p, model.chain.refs, model.chain.chainRates, model.chain.globalRate, asOf)
+      : richFeatures(p, model.rich!.refs, asOf);
+    let lo = fit.weights[0]!;
     const clampOdds = (v: number) => round4(Math.min(0.95, Math.max(0.02, 1 / (1 + Math.exp(-v)))));
     const rows: { term: OddsTerm | 'continuous'; band: string; offset: number; live: number; total: number; oddsAfter: number }[] = [];
     const groupBand: Record<string, string> = {
@@ -1574,16 +1840,18 @@ export function oddsBreakdown(
       '7-day growth': p.change_7d === null ? '7-day change unreported' : `${p.change_7d.toFixed(1)}% · ${Math.round(feats[9]! * 100)}th pct`,
       'Peer position': `${Math.round(feats[5]! * 100)}th pct of ${p.category ?? 'uncategorised'} by TVL`,
       Chains: p.chains.length === 0 ? 'no chains listed' : p.chains.join(', '),
+      'Chain record': p.chains.length === 0 ? 'no chains listed' : `its chains record tokens at ${Math.round(feats[23]! * 100)}% on average (best ${Math.round(feats[24]! * 100)}%)`,
       Interactions: 'size × age × growth, priced jointly',
     };
-    for (const g of RICH_GROUPS) {
-      const offset = round4(g.idx.reduce((s, j) => s + rich.weights[1 + j]! * feats[j]!, 0));
+    const groups = model.chain ? [...RICH_GROUPS, { label: 'Chain record', idx: [23, 24, 25] }] : RICH_GROUPS;
+    for (const g of groups) {
+      const offset = round4(g.idx.reduce((s, j) => s + fit.weights[1 + j]! * feats[j]!, 0));
       lo += offset;
       rows.push({ term: 'continuous', band: `${g.label}: ${groupBand[g.label]}`, offset, live: model.live, total: model.pool, oddsAfter: clampOdds(lo) });
     }
     const cat = p.category ?? '(none)';
-    const at = rich.cats.indexOf(cat);
-    const catOffset = at >= 0 ? rich.catWeights[at]! : 0;
+    const at = fit.cats.indexOf(cat);
+    const catOffset = at >= 0 ? fit.catWeights[at]! : 0;
     lo += catOffset;
     const counts = model.bandCounts.category?.[cat] ?? { live: 0, total: 0 };
     rows.push({ term: 'category', band: cat, offset: catOffset, live: counts.live, total: counts.total, oddsAfter: clampOdds(lo) });
@@ -2078,10 +2346,13 @@ export interface BoardRow {
 export interface SignalSplit {
   tvl_base_usd: number;
   chains_mult: number;
+  age_mult: number;
+  growth_mult: number;
   age_mult_full: number;
   growth_mult_full: number;
   quad_mult: number;
   cat_mult: number;
+  peer_mults: { label: string; mult: number }[];
   age_odds_offset: number;
   growth_odds_offset: number;
 }
@@ -2269,6 +2540,8 @@ export interface RadarData {
     auc10: number;
     placeboKept: boolean;
     joint: { lambda: number; cont: number[] } | null;
+    rich: { lambda: number; features: number; categories: number } | null;
+    chain: { lambda: number; features: number; categories: number } | null;
     contLabels: string[];
   };
   range: RangeHonesty;
@@ -2300,10 +2573,11 @@ export function buildBoard(
   odds: OddsModel,
   winner: ValueCandidate,
   fit: CandidateFit,
+  refs: PeerRefs,
 ): BoardRow[] {
   const scored = snapshot.protocols.filter(isRankable).map((p) => {
     const age = ageDays(snapshot.as_of, p.listed_at);
-    const { implied, base, termMults } = candidateImplied(winner, fit, p, snapshot.as_of);
+    const { implied, base, termMults } = candidateImplied(winner, fit, p, snapshot.as_of, refs);
     return { p, age, base, implied, termMults, odds: oddsOf(odds, p, snapshot.as_of) };
   });
   scored.sort((a, b) => b.implied - a.implied || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
@@ -2393,6 +2667,7 @@ export function signalSplit(
   fit: CandidateFit,
   fullBeta: number[],
   breakdown: { term: OddsTerm; offset: number }[],
+  refs: PeerRefs,
 ): SignalSplit {
   const lt = Math.log(p.tvl_usd);
   const multOf = (term: ValueTerm): number => {
@@ -2410,15 +2685,24 @@ export function signalSplit(
   return {
     tvl_base_usd: Math.round(Math.exp(fit.beta[0]! + fit.beta[1]! * lt)),
     chains_mult: multOf('chains'),
+    age_mult: multOf('age'),
+    growth_mult: multOf('growth'),
     age_mult_full: fullMult('age'),
     growth_mult_full: fullMult('growth'),
     quad_mult:
       winner.kind === 'briefcurve'
-        ? round4(Math.exp(fit.beta[fit.beta.length - 1]! * Math.max(0, lt - 19)))
+        ? round4(Math.exp(fit.beta[2 + winner.terms.length]! * Math.max(0, lt - 19)))
         : hasSizeCurve(winner.kind)
-          ? round4(Math.exp(fit.beta[fit.beta.length - 1]! * (lt - 19) * (lt - 19)))
+          ? round4(Math.exp(fit.beta[2 + winner.terms.length]! * (lt - 19) * (lt - 19)))
           : 1,
     cat_mult: round4(Math.exp(fit.offsets[p.category ?? '(none)'] ?? 0)),
+    peer_mults:
+      winner.kind === 'briefpeer'
+        ? peerFeatures(p, refs, asOf).map((feature, j) => ({
+            label: PEER_LABELS[j]!,
+            mult: round4(Math.exp(fit.beta[3 + winner.terms.length + j]! * feature)),
+          }))
+        : [],
     age_odds_offset: offsetOf(['ageband']),
     growth_odds_offset: offsetOf(['growthband', 'growthsign']),
   };
@@ -2466,17 +2750,19 @@ export function excludedLane(snapshot: Snapshot): ExcludedLaneRow[] {
 /** Everything the dashboard renders, from the snapshot. */
 export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: RadarData } {
   const peers = livePeers(snapshot);
+  const refs = peerRefs(snapshot.protocols, snapshot.as_of);
   const value = selectValueModel(peers, snapshot.as_of);
-  const contest = runCandidateContest(peers, value.terms, snapshot.as_of);
+  const contest = runCandidateContest(peers, value.terms, snapshot.as_of, refs);
   const { model: odds, steps } = selectOddsModel(snapshot);
-  const board = buildBoard(snapshot, value, odds, contest.winner, contest.fit);
-  const residuals = looResiduals(contest.winner, peers, snapshot.as_of);
+  const board = buildBoard(snapshot, value, odds, contest.winner, contest.fit, refs);
+  const residuals = looResiduals(contest.winner, peers, snapshot.as_of, refs);
   const range = rangeHonesty(residuals);
   const rankRanges = bootstrapRankRanges(
     contest.winner,
     peers,
     board.map((r) => snapshot.protocols.find((x) => x.slug === r.slug)!),
     snapshot.as_of,
+    refs,
   );
   const medianOdds = round4(median(board.map((r) => r.odds)));
   const watchlist = new Set(snapshot.watchlist);
@@ -2514,7 +2800,7 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
       rankLo: rankRanges[i]!.lo,
       rankHi: rankRanges[i]!.hi,
       band50: range.band50,
-      signals: signalSplit(p, snapshot.as_of, contest.winner, contest.fit, value.fullBeta, r.odds_breakdown),
+      signals: signalSplit(p, snapshot.as_of, contest.winner, contest.fit, value.fullBeta, r.odds_breakdown, refs),
       econ: farmEconomics(r.farm, r.odds, r.implied_value_usd, medianOdds),
       plan: farmPlan(p, r.age_days),
       comps: priced.comps,
@@ -2532,17 +2818,20 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
   const finalBrier = finalStep.brier;
   const finalAuc = finalStep.auc;
   const oddsPool = snapshot.protocols.filter((p) => !isVersioned(p));
-  const confirmScored10 = odds.rich
-    ? richPooled(oddsPool, odds.rich.lambda, snapshot.as_of, 10)
-    : odds.joint
-      ? jointPooled(oddsPool, odds.joint.lambda, snapshot.as_of, 10)
-      : null;
+  const confirmScored10 = odds.chain
+    ? chainPooled(oddsPool, odds.chain.lambda, snapshot.as_of, 10)
+    : odds.rich
+      ? richPooled(oddsPool, odds.rich.lambda, snapshot.as_of, 10)
+      : odds.joint
+        ? jointPooled(oddsPool, odds.joint.lambda, snapshot.as_of, 10)
+        : null;
   const confirmBrier10 = confirmScored10 ? brierOf(confirmScored10) : oddsBrier10(oddsPool, odds.terms, snapshot.as_of);
   const confirmAuc10 = confirmScored10 ? aucOf(confirmScored10) : oddsAuc10(oddsPool, odds.terms, snapshot.as_of);
   const oddsPlaceboRefused =
     steps.some((s) => s.label.startsWith('placebo joint') && s.note.startsWith('placebo refused')) &&
     !odds.terms.includes('namelen') &&
-    (!odds.rich || steps.some((s) => s.label.startsWith('placebo peer') && s.note.startsWith('placebo refused')));
+    (!odds.rich || steps.some((s) => s.label.startsWith('placebo peer') && s.note.startsWith('placebo refused'))) &&
+    (!odds.chain || steps.some((s) => s.label.startsWith('placebo chain') && s.note.startsWith('placebo refused')));
   const keptValueTerms = contest.winner.terms.length;
   const kpi: KpiPack = {
     oosMiss: round4(Math.exp(contest.winner.composite)),
@@ -2557,11 +2846,13 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
     auc10: confirmAuc10,
     refits: 200,
     valueTermsSurvived: `${keptValueTerms}/3`,
-    oddsTermsSurvived: odds.rich
-      ? `23 peer features + ${odds.rich.cats.length} categories, fit jointly`
-      : odds.joint
-        ? `${odds.terms.length} band groups + 4 continuous, fit jointly`
-        : `${odds.terms.length}/${ODDS_TERMS.length}`,
+    oddsTermsSurvived: odds.chain
+      ? `26 peer + chain features + ${odds.chain.cats.length} categories, fit jointly`
+      : odds.rich
+        ? `23 peer features + ${odds.rich.cats.length} categories, fit jointly`
+        : odds.joint
+          ? `${odds.terms.length} band groups + 4 continuous, fit jointly`
+          : `${odds.terms.length}/${ODDS_TERMS.length}`,
     watchlistCovered: rows.filter((r) => r.watchlist).length,
     watchlistTotal: snapshot.watchlist.length,
     ledgerCovered: coverage.ranked + coverage.tokenLane + coverage.excludedLane,
@@ -2607,6 +2898,7 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
       placeboKept: odds.terms.includes('namelen'),
       joint: odds.joint ?? null,
       rich: odds.rich ? { lambda: odds.rich.lambda, features: RICH_LABELS.length, categories: odds.rich.cats.length } : null,
+      chain: odds.chain ? { lambda: odds.chain.lambda, features: RICH_LABELS.length + CHAIN_LABELS.length, categories: odds.chain.cats.length } : null,
       contLabels: CONT_LABELS,
     },
     range,

@@ -1,4 +1,4 @@
-// Token Radar radar-8: a program entry for make.fun's token-radar-01 (Node 22, standard library only).
+// Token Radar radar-9: a program entry for make.fun's token-radar-01 (Node 22, standard library only).
 //
 // It reads the sealed snapshot from /input/snapshot.json (or --input <file|dir>), contests twelve
 // value models by three held-out tests on the snapshot's own live-token peers, selects the odds
